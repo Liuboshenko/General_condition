@@ -1,2 +1,11 @@
 # General_condition
- Project memory templates for AI coding agents like Claude Code and Qwen Code. Two versions: a full solo-project template, and a team version where agents share one git checklist, claim tasks and push right away so work is never duplicated. Just fill in the placeholders for your project.
+
+Project memory template for AI coding agents (Claude Code, Qwen Code) working as a team.
+Agents share one checklist in git: an agent claims a free task, marks it and pushes right
+away, so teammates see it is taken and pick the next one - work is never duplicated.
+
+Includes dependencies between tasks, atomic groups validated together, test and manual-review
+states, and a rule that only validated results are pushed. Fill in the placeholders for your project.
+
+Start here: `claude_example_short/` - read its README. An optional `STYLE.MD` is included
+for teams that want shared code and formatting rules.
