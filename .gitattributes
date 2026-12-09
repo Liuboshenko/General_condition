@@ -1,0 +1,3 @@
+# Все текстовые файлы - с концами строк LF на любой системе, обертка для cmd - с CRLF
+* text=auto eol=lf
+*.cmd text eol=crlf

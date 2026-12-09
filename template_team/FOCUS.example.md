@@ -10,7 +10,7 @@
 
 ## Следующий шаг
 
-- взять пункт: `python3 .claude/plan.py claim`
+- взять пункт: `.claude/plan claim`
 
 ## Заметки
 

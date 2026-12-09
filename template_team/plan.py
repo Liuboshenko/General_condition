@@ -7,22 +7,25 @@
 
 Метки в CHECK_LIST.md меняет только этот скрипт. Каждая команда смены метки
 обновляет репозиторий контекста из remote, проверяет правила, меняет одну строку плана,
-коммитит ее вместе с правками памяти (MEMORY.md, STATUS.md и других файлов контекста) и пушит.
+коммитит ее вместе с правками MEMORY.md и STATUS.md и пушит. Другие файлы папки контекста
+скрипт не коммитит и только сообщает о них.
 Если push отклонен, скрипт заново читает свежий план и повторяет попытку.
 
-Команды (запускать из корня репозитория проекта):
-  python3 .claude/plan.py status            состояние плана: свои пункты, пункты коллег, свободные
-  python3 .claude/plan.py next              первый свободный пункт
-  python3 .claude/plan.py claim             взять первый свободный пункт: [ ] -> [~]
-  python3 .claude/plan.py claim N.M         взять пункт N.M: [ ] -> [~]
-  python3 .claude/plan.py checking N.M      идет автоматическая проверка: [~] или [!] -> [>_]
-  python3 .claude/plan.py review N.M        PR открыт, работа ждет инженера: [~], [!] или [>_] -> [?]
-  python3 .claude/plan.py fail N.M          проверка не прошла или PR вернули: [>_] или [?] -> [!]
-  python3 .claude/plan.py done N.M          PR влит или работа принята: [?] -> [v]
-  python3 .claude/plan.py release N.M       вернуть свой пункт: -> [ ]
-  python3 .claude/plan.py release N.M --stale   снять чужую зависшую метку (только инженер)
-  python3 .claude/plan.py check             проверить формат плана и заполненность памяти, git не нужен
-  python3 .claude/plan.py check ФАЙЛ        проверить только формат другого файла плана
+Команды запускаются из корня репозитория проекта через обертку .claude/plan: она находит Python 3.8
+или новее и запускает plan.py. В cmd и PowerShell на Windows обертка называется plan.cmd.
+
+  .claude/plan status            состояние плана: свои пункты, пункты коллег, свободные
+  .claude/plan next              первый свободный пункт
+  .claude/plan claim             взять первый свободный пункт: [ ] -> [~]
+  .claude/plan claim N.M         взять пункт N.M: [ ] -> [~]
+  .claude/plan checking N.M      идет автоматическая проверка: [~] или [!] -> [>_]
+  .claude/plan review N.M        PR открыт, работа ждет инженера: [~], [!] или [>_] -> [?]
+  .claude/plan fail N.M          проверка не прошла или PR вернули: [>_] или [?] -> [!]
+  .claude/plan done N.M          PR влит или работа принята: [?] -> [v]
+  .claude/plan release N.M       вернуть свой пункт: -> [ ]
+  .claude/plan release N.M --stale   снять чужую зависшую метку (только инженер)
+  .claude/plan check             проверить формат плана и заполненность памяти, git не нужен
+  .claude/plan check ФАЙЛ        проверить только формат другого файла плана
 
 Ник для меток задает инженер: git -C .claude config plan.nick НИК
 Нужен только Python 3.8 или новее, без сторонних библиотек.
@@ -33,6 +36,14 @@ import re
 import subprocess
 import sys
 from datetime import datetime, timezone
+
+# На Windows вывод в канал идет в кодировке системы, и кириллица ломает его. Задаем UTF-8 явно
+for stream in [sys.stdout, sys.stderr]:
+    if hasattr(stream, "reconfigure"):
+        stream.reconfigure(encoding="utf-8", errors="replace")
+
+# Ответы git читаем как UTF-8 на любой системе
+GIT_TEXT = {"capture_output": True, "text": True, "encoding": "utf-8", "errors": "replace"}
 
 # Через сколько часов без смены метки пункт считается зависшим
 STALE_HOURS = 24
@@ -103,6 +114,9 @@ PLAN_FILE = os.path.join(MEMORY_DIR, PLAN_NAME)
 
 # Файлы, которые инженер заполняет при первой настройке
 SETUP_FILES = ["CLAUDE.md", "CHECK_LIST.md", "MEMORY.md", "STATUS.md", "STYLE.md"]
+
+# Файлы, которые plan.py отправляет вместе с меткой. Остальные файлы папки контекста он не коммитит
+SENT_FILES = ["CHECK_LIST.md", "MEMORY.md", "STATUS.md"]
 PLACEHOLDER_RE = re.compile(r"<[^<>\n]+>")
 NOTE_MARK = "> Пояснение:"
 
@@ -266,13 +280,13 @@ def load_plan_or_stop(path):
         print("План с ошибками формата:")
         for error in errors:
             print("  " + error)
-        stop("исправить план должен инженер, который его правил. Проверка: python3 .claude/plan.py check")
+        stop("исправить план должен инженер, который его правил. Проверка: .claude/plan check")
     return lines, items, sub_ids
 
 
 def write_plan(path, lines):
     """Записываем план обратно, сохраняя все остальные строки."""
-    with open(path, "w", encoding="utf-8") as handle:
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
         handle.write("\n".join(lines))
 
 
@@ -320,9 +334,9 @@ def render(item, mark, nick, when):
 
 # --- git ---
 
-def git(args, root, check=True):
-    """Запускаем git. При check=True ошибка git останавливает скрипт."""
-    result = subprocess.run(["git"] + args, cwd=root, capture_output=True, text=True)
+def git(args, root, check=True, input_text=None):
+    """Запускаем git. input_text уходит в stdin в UTF-8. При check=True ошибка git останавливает скрипт."""
+    result = subprocess.run(["git"] + args, cwd=root, input=input_text, **GIT_TEXT)
     if check and result.returncode != 0:
         stop("не прошла команда git " + " ".join(args) + "\n" + result.stdout + result.stderr)
     return result
@@ -330,7 +344,7 @@ def git(args, root, check=True):
 
 def repo_root():
     """Корень репозитория контекста. plan.py должен лежать именно в нем."""
-    result = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=MEMORY_DIR, capture_output=True, text=True)
+    result = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=MEMORY_DIR, **GIT_TEXT)
     if result.returncode != 0:
         stop(f"папка {MEMORY_DIR} не в git-репозитории. Если папка .claude пустая, "
              f"выполни в корне проекта: git submodule update --init")
@@ -346,7 +360,7 @@ def project_info(root):
     if project == "":
         return "", ""
     result = subprocess.run(["git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
-                            cwd=project, capture_output=True, text=True)
+                            cwd=project, **GIT_TEXT)
     main_branch = ""
     if result.returncode == 0:
         main_branch = result.stdout.strip().split("/", 1)[1]
@@ -408,11 +422,45 @@ def sync(root):
         stop("git pull --rebase в репозитории контекста не прошел, нужен разбор вручную: git -C .claude status\n"
              + result.stdout + result.stderr)
     # git pull завершается успешно, даже если твои правки конфликтуют с правками коллег
-    unmerged = git(["diff", "--name-only", "--diff-filter=U"], root).stdout.split()
+    unmerged = git(["-c", "core.quotePath=false", "diff", "--name-only", "--diff-filter=U"], root).stdout.split("\n")
+    unmerged = drop_empty(unmerged)
     if len(unmerged) > 0:
         stop("твои незакоммиченные правки конфликтуют с правками коллег в файлах: " + ", ".join(unmerged) + ". "
              "Нужен разбор вручную: оставь в файле нужный текст и удали строки-маркеры <<<<<<<, ======= и >>>>>>>, "
              "затем выполни git -C .claude add ФАЙЛ и git -C .claude stash drop. После этого повтори команду")
+
+
+def drop_empty(names):
+    """Убираем пустые строки из списка имен."""
+    result = []
+    for name in names:
+        if name.strip() != "":
+            result.append(name.strip())
+    return result
+
+
+def sent_files(root):
+    """Файлы памяти, которые есть в папке контекста и уходят вместе с меткой."""
+    names = []
+    for name in SENT_FILES:
+        if os.path.exists(os.path.join(root, name)):
+            names.append(name)
+    return names
+
+
+def changed_names(root, paths):
+    """Измененные и новые файлы по git status. paths - только эти пути, пустой список - все файлы."""
+    args = ["-c", "core.quotePath=false", "status", "--porcelain", "--untracked-files=all"]
+    if len(paths) > 0:
+        args = args + ["--"] + paths
+    names = []
+    for line in git(args, root).stdout.split("\n"):
+        if len(line) > 3:
+            name = line[3:]
+            if " -> " in name:
+                name = name.split(" -> ")[1]
+            names.append(name.strip('"'))
+    return names
 
 
 def undo_commit(root):
@@ -471,18 +519,17 @@ def change_mark(command, item_id, stale):
         if item_id is None:
             item = first_free(items)
             if item is None:
-                stop("свободных пунктов нет: все заняты или ждут зависимостей. Посмотри: python3 .claude/plan.py status")
+                stop("свободных пунктов нет: все заняты или ждут зависимостей. Посмотри: .claude/plan status")
         else:
             item = find_item(items, sub_ids, item_id)
         check_allowed(command, item, items, nick, stale)
         when = now_utc().strftime(TIME_FORMAT)
         lines[item["line"] - 1] = render(item, new_mark, nick, when)
         write_plan(PLAN_FILE, lines)
-        # Вместе с меткой уходят правки памяти: MEMORY.md, STATUS.md и другие файлы контекста
-        git(["add", "-A"], root)
-        staged = git(["diff", "--cached", "--name-only"], root).stdout.split()
+        # Вместе с меткой уходят только правки памяти: MEMORY.md и STATUS.md
+        sent = sent_files(root)
         others = []
-        for name in staged:
+        for name in changed_names(root, sent):
             if name != PLAN_NAME:
                 others.append(name)
         message = f"plan: {item['id']} [{new_mark}] {nick} - {item['title']}"
@@ -490,12 +537,20 @@ def change_mark(command, item_id, stale):
             message = message + f" (снята зависшая метка {item['nick']})"
         if len(others) > 0:
             message = message + " (+ память: " + ", ".join(others) + ")"
-        git(["commit", "-m", message], root)
+        # Текст коммита с кириллицей - через stdin: аргументы командной строки зависят от кодировки системы
+        git(["commit", "-F", "-", "--"] + sent, root, input_text=message)
         push = git(["push"], root, check=False)
         if push.returncode == 0:
             print(f"Сделано: {item['id']} [{item['mark']}] -> [{new_mark}], ник {nick}")
             if len(others) > 0:
                 print("Вместе с меткой отправлены правки памяти: " + ", ".join(others))
+            left = []
+            for name in changed_names(root, []):
+                if name not in SENT_FILES:
+                    left.append(name)
+            if len(left) > 0:
+                print("В папке контекста есть другие изменения, plan.py их не отправил: " + ", ".join(left[:10]))
+                print("Их коммитит инженер, если они нужны команде. Посторонние файлы в папку контекста не кладите.")
             branch = item["id"] + "-" + nick
             if project_main != "":
                 branch_command = f"git fetch origin && git switch -c {branch} origin/{project_main}"
@@ -710,7 +765,7 @@ def main():
             show_next()
         return
     if command not in TRANSITIONS:
-        stop(f"неизвестная команда {command}. Список команд: python3 .claude/plan.py help")
+        stop(f"неизвестная команда {command}. Список команд: .claude/plan help")
     stale = False
     if "--stale" in rest:
         if command != "release":
@@ -723,7 +778,7 @@ def main():
     if len(rest) == 1:
         item_id = rest[0]
     if item_id is None and command != "claim":
-        stop(f"укажи номер пункта: python3 .claude/plan.py {command} N.M")
+        stop(f"укажи номер пункта: .claude/plan {command} N.M")
     if item_id is not None and ID_RE.match(item_id) is None:
         stop(f"номер пункта должен быть вида N.M или N.all, а не {item_id}")
     change_mark(command, item_id, stale)

@@ -6,17 +6,39 @@ on:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
       - name: Правила текста во всех файлах
-        run: python3 tests/check_text.py
+        run: python tests/check_text.py
 
       - name: Формат плана шаблона и примера
         run: |
-          python3 template_team/plan.py check
-          python3 template_team/plan.py check examples/team_todo_api/CHECK_LIST.md
+          python template_team/plan.py check
+          python template_team/plan.py check examples/team_todo_api/CHECK_LIST.md
 
-      - name: Тест протокола - два агента и общий remote
-        run: python3 tests/test_protocol.py
+      - name: Обертка plan в bash
+        shell: bash
+        run: template_team/plan check
+
+      - name: Обертка plan.cmd в cmd
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: template_team\plan.cmd check
+
+      - name: Обертка plan.cmd в PowerShell
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: template_team/plan.cmd check
+
+      - name: Тест протокола - два репозитория и два агента
+        run: python tests/test_protocol.py

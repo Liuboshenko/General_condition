@@ -1,7 +1,7 @@
 # README - командная память проекта
 
 Для инженеров. Агенту этот файл не нужен: он работает по CLAUDE.md.
-Шаблон General_condition, вариант template_team, версия 0.2.0.
+Шаблон agents-context-sync-template, вариант template_team, версия 0.2.0.
 
 ## 1. Как это устроено
 
@@ -30,9 +30,10 @@
 | `FOCUS.md` | текущий пункт, ветка и следующий шаг инженера | личный, не попадает в git |
 | `PROTOCOL_EXAMPLES.md` | разбор примеров | общий |
 | `plan.py` | скрипт плана | общий |
+| `plan`, `plan.cmd` | обертки запуска: находят Python и запускают plan.py. `plan` - для bash, `plan.cmd` - для cmd и PowerShell | общий |
 | `settings.json` | настройка Claude Code: показать FOCUS.md после сжатия контекста | общий |
 | `settings.local.json` | личные настройки Claude Code, если они есть | личный, не попадает в git |
-| `.gitignore`, `.gitattributes` | личные файлы не попадают в git, записи журнала сливаются без конфликтов | общий |
+| `.gitignore`, `.gitattributes` | личные файлы не попадают в git, концы строк LF на всех системах, записи журнала и памяти сливаются без конфликтов | общий |
 | `README.md` | эта инструкция | общий |
 
 Все эти файлы лежат в корне репозитория контекста, то есть в папке `.claude/` проекта.
@@ -40,6 +41,8 @@
 Обозначения в этой папке:
 - текст в угловых скобках, например `<ник>`, - плейсхолдер. Его заменяют в файле при первой настройке.
 - слова заглавными буквами в командах, например `НИК` или `N.M`, - подставьте свое значение при запуске команды.
+- команды записаны для bash: Linux, macOS и Git Bash на Windows. В cmd и PowerShell пишите `py -3` вместо `python3`
+  и `.claude\plan.cmd` вместо `.claude/plan`.
 - remote - общий удаленный репозиторий (обычно он называется origin).
 - владелец пункта - тот, чей ник стоит в строке пункта.
 
@@ -53,9 +56,9 @@
 ### Шаг 2. Наполнить его шаблоном
 
 ```bash
-git clone https://github.com/Liuboshenko/General_condition.git /tmp/general_condition
+git clone https://github.com/Liuboshenko/agents-context-sync-template.git /tmp/agents-context-sync-template
 git clone АДРЕС_РЕПОЗИТОРИЯ_КОНТЕКСТА /tmp/context
-bash /tmp/general_condition/install.sh team /tmp/context
+python3 /tmp/agents-context-sync-template/install.py team /tmp/context
 ```
 
 Заполните файлы в `/tmp/context`:
@@ -66,13 +69,15 @@ bash /tmp/general_condition/install.sh team /tmp/context
 4. `STYLE.md`: заполните или удалите, если общего стиля нет.
 5. `STATUS.md`: первая запись журнала.
 6. Удалите все блоки, которые начинаются с `> Пояснение:`.
-7. Проверьте: `python3 /tmp/context/plan.py check`. В выводе в строках `План корректен` и `настройка закончена` должно стоять `ДА`.
+7. Проверьте: `/tmp/context/plan check`. В выводе в строках `План корректен` и `настройка закончена` должно стоять `ДА`.
 
-Затем отправьте контекст в remote:
+Затем отправьте контекст в remote. Команда `git update-index --chmod=+x plan` записывает в git, что обертка `plan`
+исполняемая: без нее у коллег на Linux и macOS `.claude/plan` не запустится, если контекст настраивали на Windows.
 
 ```bash
 cd /tmp/context
 git add -A
+git update-index --chmod=+x plan
 git commit -m "Team context"
 git push -u origin HEAD
 ```
@@ -110,7 +115,7 @@ git clone --recurse-submodules АДРЕС_РЕПОЗИТОРИЯ_ПРОЕКТА
 cd ПАПКА_ПРОЕКТА
 git -C .claude config plan.nick НИК
 cp .claude/FOCUS.example.md .claude/FOCUS.md
-python3 .claude/plan.py status
+.claude/plan status
 ```
 
 - Ник берется из `.claude/MEMORY.md`, раздел 5.
@@ -121,7 +126,7 @@ python3 .claude/plan.py status
 
 Первая команда агенту в каждой сессии:
 
-> Прочитай .claude/CLAUDE.md и работай по нему: начни с python3 .claude/plan.py status, затем продолжи свой пункт
+> Прочитай .claude/CLAUDE.md и работай по нему: начни с .claude/plan status, затем продолжи свой пункт
 > или возьми новый и доведи его до PR в репозиторий проекта. Если папка .claude пустая - сначала выполни
 > git submodule update --init.
 
@@ -137,12 +142,12 @@ python3 .claude/plan.py status
 6. Делите работу так, чтобы метка пункта менялась хотя бы раз в 24 часа. Иначе `status` покажет ее как зависшую (раздел 5).
 7. Пункты с любой меткой, кроме `[ ]`, не удаляйте и не меняйте.
 
-Как внести правку (сначала `python3 .claude/plan.py status`: он переключит `.claude` на ветку, если нужно):
+Как внести правку (сначала `.claude/plan status`: он переключит `.claude` на ветку, если нужно):
 
 ```bash
 git -C .claude pull --rebase
 # правите .claude/CHECK_LIST.md
-python3 .claude/plan.py check                   # в строке План корректен - ДА
+.claude/plan check                   # в строке План корректен - ДА
 git -C .claude commit -m "plan: edit НИК" -- CHECK_LIST.md
 git -C .claude push
 ```
@@ -152,13 +157,13 @@ git -C .claude push
 
 ## 5. Как следить за работой
 
-- Состояние плана: `python3 .claude/plan.py status`.
+- Состояние плана: `.claude/plan status`.
 - История пункта: `git -C .claude log --oneline --grep "plan: N.M "`.
 - Работа по пункту: ветка `N.M-НИК` и ее PR в репозитории проекта.
 - Зависшая метка - метка, которая не менялась 24 часа или дольше (константа `STALE_HOURS` в plan.py).
   `status` помечает ее словом "ЗАВИСЛА".
 - Снять чужую зависшую метку может только инженер, не агент. Сначала договоритесь с владельцем метки,
-  затем выполните `python3 .claude/plan.py release N.M --stale`. Скрипт откажет, если метке меньше 24 часов.
+  затем выполните `.claude/plan release N.M --stale`. Скрипт откажет, если метке меньше 24 часов.
 
 ## 6. Настройки агентов
 
@@ -175,6 +180,7 @@ git -C .claude push
 ### Qwen Code
 
 - Не читает `CLAUDE.md` сам. Первой командой в каждой сессии дайте ту же команду, что в разделе 3.
+- Если агент выполняет команды в cmd или PowerShell, скажите ему запускать `.claude\plan.cmd` вместо `.claude/plan`.
 - Сжатие настраивается в файле `.qwen/settings.json` проекта. Пример:
 
 ```json
@@ -193,6 +199,9 @@ git -C .claude push
 | Сообщение plan.py или ситуация | Что делать |
 |---|---|
 | папка `.claude` пустая | `git submodule update --init` |
+| `.claude/plan`: Permission denied | бит исполнения не записан в git: в папке контекста `git update-index --chmod=+x plan`, коммит и push |
+| не найден Python 3.8 или новее | установите Python 3. На Windows - с python.org, заглушка из магазина приложений не подходит |
+| plan.py их не отправил: ... | в папке контекста лежат посторонние файлы. Уберите их или закоммитьте вручную, если они нужны команде |
 | не задан ник | `git -C .claude config plan.nick НИК` |
 | репозиторий контекста не на ветке, и в нем есть правки | `git -C .claude stash`, затем повторите команду. plan.py переключит ветку сам |
 | в репозитории контекста есть незапушенные коммиты | коммиты контекста делает только plan.py. Посмотрите их: `git -C .claude log @{u}..HEAD`. Вернуть ошибочный коммит в незакоммиченные правки: `git -C .claude reset --soft @{u}` |
@@ -209,4 +218,4 @@ git -C .claude push
 
 - `CLAUDE.md` - правила агента.
 - `PROTOCOL_EXAMPLES.md` - разбор примеров.
-- `python3 .claude/plan.py help` - все команды скрипта.
+- `.claude/plan help` - все команды скрипта.

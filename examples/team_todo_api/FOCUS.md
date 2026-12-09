@@ -10,7 +10,7 @@
 
 ## Следующий шаг
 
-- добавить пагинацию (параметры limit и offset), затем `python3 .claude/plan.py checking 2.1` и `pytest tests/test_list.py`
+- добавить пагинацию (параметры limit и offset), затем `.claude/plan checking 2.1` и `pytest tests/test_list.py`
 
 ## Заметки
 

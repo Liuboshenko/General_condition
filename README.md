@@ -1,4 +1,4 @@
-# General_condition
+# agents-context-sync-template
 
 Шаблоны памяти проекта для ИИ-агентов: Claude Code, Qwen Code и других агентов, которые читают инструкции из файлов.
 Агент не помнит прошлые сессии. Память проекта - Markdown-файлы: агент читает их в начале сессии
@@ -30,18 +30,22 @@
 а в истории проекта остаются только работа и merge PR. Репозиторий контекста подключен к проекту подмодулем:
 `git status` проекта его изменений не видит, а `git add -A` его не добавляет.
 
+Команды ниже записаны для bash: Linux, macOS и Git Bash на Windows. В cmd и PowerShell пишите `py -3` вместо `python3`
+и `.claude\plan.cmd` вместо `.claude/plan`.
+
 ### Шаг 1. Один раз на команду: создать и подключить репозиторий контекста
 
 1. На сервере (GitHub, GitLab) создайте пустой репозиторий контекста, например `ПРОЕКТ-context`: без README, лицензии и .gitignore.
 2. Наполните его шаблоном, заполните файлы и отправьте в remote:
 
 ```bash
-git clone https://github.com/Liuboshenko/General_condition.git /tmp/general_condition
+git clone https://github.com/Liuboshenko/agents-context-sync-template.git /tmp/agents-context-sync-template
 git clone АДРЕС_РЕПОЗИТОРИЯ_КОНТЕКСТА /tmp/context
-bash /tmp/general_condition/install.sh team /tmp/context
+python3 /tmp/agents-context-sync-template/install.py team /tmp/context
 # заполните файлы в /tmp/context: template_team/README.md, раздел 2, шаг 2
 cd /tmp/context
 git add -A
+git update-index --chmod=+x plan
 git commit -m "Team context"
 git push -u origin HEAD
 ```
@@ -66,7 +70,7 @@ git clone --recurse-submodules АДРЕС_РЕПОЗИТОРИЯ_ПРОЕКТА
 cd ПАПКА_ПРОЕКТА
 git -C .claude config plan.nick НИК
 cp .claude/FOCUS.example.md .claude/FOCUS.md
-python3 .claude/plan.py status
+.claude/plan status
 ```
 
 Ник берется из `.claude/MEMORY.md`, раздел 5. Подключение прошло, если в выводе `status` в строке `Твой ник` стоит ваш ник.
@@ -75,7 +79,7 @@ python3 .claude/plan.py status
 
 Откройте агента (Claude Code, Qwen Code) в корне репозитория проекта и дайте команду:
 
-> Прочитай .claude/CLAUDE.md и работай по нему: начни с python3 .claude/plan.py status, затем продолжи свой пункт
+> Прочитай .claude/CLAUDE.md и работай по нему: начни с .claude/plan status, затем продолжи свой пункт
 > или возьми новый и доведи его до PR в репозиторий проекта. Если папка .claude пустая - сначала выполни
 > git submodule update --init.
 
@@ -107,22 +111,22 @@ python3 .claude/plan.py status
 ## Одиночный проект
 
 ```bash
-git clone https://github.com/Liuboshenko/General_condition.git /tmp/general_condition
-bash /tmp/general_condition/install.sh solo ПАПКА_ПРОЕКТА
+git clone https://github.com/Liuboshenko/agents-context-sync-template.git /tmp/agents-context-sync-template
+python3 /tmp/agents-context-sync-template/install.py solo ПАПКА_ПРОЕКТА
 ```
 
 Шаблон копируется в папку `ПАПКА_ПРОЕКТА/.claude/`. Файлы, которые там уже есть, не перезаписываются:
-install.sh печатает их список и завершается с кодом 1. Дальше - адаптация по `.claude/README.md`, раздел 5.
+install.py печатает их список и завершается с кодом 1. Дальше - адаптация по `.claude/README.md`, раздел 5.
 
 ## Что в репозитории
 
 ```
-General_condition/
+agents-context-sync-template/
   README.md, README.en.md       - этот файл и его перевод
   CHANGELOG.md                  - версии и переход между ними
   LICENSE                       - MIT
   todo.md                       - план улучшений версии 0.2.0 и что по нему сделано
-  install.sh                    - установка шаблона
+  install.py                    - установка шаблона
   template_team/                - командный шаблон: содержимое репозитория контекста
   template_solo/                - одиночный шаблон
   examples/team_todo_api/       - командный шаблон, заполненный для учебного проекта
@@ -137,12 +141,13 @@ General_condition/
 
 ```bash
 python3 tests/check_text.py
-python3 template_team/plan.py check
-python3 template_team/plan.py check examples/team_todo_api/CHECK_LIST.md
+template_team/plan check
+template_team/plan check examples/team_todo_api/CHECK_LIST.md
 python3 tests/test_protocol.py
 ```
 
-Нужны git и Python 3.8 или новее, сторонние библиотеки не нужны. Тест протокола создает временные репозитории
+Нужны git и Python 3.8 или новее, сторонние библиотеки не нужны. На Windows вместо `python3` - `py -3`,
+вместо `template_team/plan` в cmd и PowerShell - `template_team\plan.cmd`. CI проверяет Ubuntu и Windows. Тест протокола создает временные репозитории
 и не использует глобальные настройки git. Те же проверки запускает CI на каждый push.
 
 ## Правила текста в репозитории

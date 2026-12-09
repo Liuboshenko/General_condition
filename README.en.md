@@ -1,4 +1,4 @@
-# General_condition
+# agents-context-sync-template
 
 Project memory templates for AI coding agents: Claude Code, Qwen Code and other agents that read instructions from files.
 An agent does not remember past sessions. Project memory is a set of Markdown files: the agent reads them at the start
@@ -31,18 +31,22 @@ There are two repositories so that the project history stays clean. Every plan m
 in the context repository, and the project history keeps only the work and PR merges. The context repository
 is attached to the project as a submodule: the project's `git status` does not see its changes and `git add -A` does not stage it.
 
+The commands below are for bash: Linux, macOS and Git Bash on Windows. In cmd and PowerShell use `py -3` instead of `python3`
+and `.claude\plan.cmd` instead of `.claude/plan`.
+
 ### Step 1. Once per team: create and attach the context repository
 
 1. On your server (GitHub, GitLab) create an empty context repository, for example `PROJECT-context`: no README, license or .gitignore.
 2. Fill it with the template, fill in the files and push:
 
 ```bash
-git clone https://github.com/Liuboshenko/General_condition.git /tmp/general_condition
+git clone https://github.com/Liuboshenko/agents-context-sync-template.git /tmp/agents-context-sync-template
 git clone CONTEXT_REPOSITORY_URL /tmp/context
-bash /tmp/general_condition/install.sh team /tmp/context
+python3 /tmp/agents-context-sync-template/install.py team /tmp/context
 # fill in the files in /tmp/context: template_team/README.md, section 2, step 2
 cd /tmp/context
 git add -A
+git update-index --chmod=+x plan
 git commit -m "Team context"
 git push -u origin HEAD
 ```
@@ -67,7 +71,7 @@ git clone --recurse-submodules PROJECT_REPOSITORY_URL
 cd PROJECT_FOLDER
 git -C .claude config plan.nick NICK
 cp .claude/FOCUS.example.md .claude/FOCUS.md
-python3 .claude/plan.py status
+.claude/plan status
 ```
 
 The nick comes from `.claude/MEMORY.md`, section 5. The connection works if the `status` output shows your nick in the `Твой ник` line.
@@ -76,7 +80,7 @@ The nick comes from `.claude/MEMORY.md`, section 5. The connection works if the 
 
 Open the agent (Claude Code, Qwen Code) in the root of the project repository and give it this command (in Russian, like the templates):
 
-> Прочитай .claude/CLAUDE.md и работай по нему: начни с python3 .claude/plan.py status, затем продолжи свой пункт
+> Прочитай .claude/CLAUDE.md и работай по нему: начни с .claude/plan status, затем продолжи свой пункт
 > или возьми новый и доведи его до PR в репозиторий проекта. Если папка .claude пустая - сначала выполни
 > git submodule update --init.
 
@@ -111,22 +115,22 @@ filled-in example - [examples/team_todo_api](examples/team_todo_api).
 ## Solo project
 
 ```bash
-git clone https://github.com/Liuboshenko/General_condition.git /tmp/general_condition
-bash /tmp/general_condition/install.sh solo PROJECT_FOLDER
+git clone https://github.com/Liuboshenko/agents-context-sync-template.git /tmp/agents-context-sync-template
+python3 /tmp/agents-context-sync-template/install.py solo PROJECT_FOLDER
 ```
 
 The template is copied into `PROJECT_FOLDER/.claude/`. Files that already exist there are never overwritten:
-install.sh prints them and exits with code 1. Next - adaptation by `.claude/README.md`, section 5.
+install.py prints them and exits with code 1. Next - adaptation by `.claude/README.md`, section 5.
 
 ## What is in the repository
 
 ```
-General_condition/
+agents-context-sync-template/
   README.md, README.en.md       - overview in Russian and this translation
   CHANGELOG.md                  - versions and how to migrate between them
   LICENSE                       - MIT
   todo.md                       - improvement plan for version 0.2.0 and what was done
-  install.sh                    - installs a template
+  install.py                    - installs a template
   template_team/                - team template: the content of the context repository
   template_solo/                - solo template
   examples/team_todo_api/       - team template filled in for a study project
@@ -141,12 +145,13 @@ Uppercase words in the commands of this file are values you substitute.
 
 ```bash
 python3 tests/check_text.py
-python3 template_team/plan.py check
-python3 template_team/plan.py check examples/team_todo_api/CHECK_LIST.md
+template_team/plan check
+template_team/plan check examples/team_todo_api/CHECK_LIST.md
 python3 tests/test_protocol.py
 ```
 
-You need git and Python 3.8 or newer, no third-party packages. The protocol test creates temporary repositories
+You need git and Python 3.8 or newer, no third-party packages. On Windows use `py -3` instead of `python3`
+and `template_team\plan.cmd` instead of `template_team/plan` in cmd and PowerShell. CI checks Ubuntu and Windows. The protocol test creates temporary repositories
 and ignores global git settings. CI runs the same checks on every push.
 
 ## Text rules in this repository

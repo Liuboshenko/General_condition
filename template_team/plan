@@ -1,0 +1,23 @@
+#!/bin/sh
+# Обертка plan.py для Linux, macOS и Git Bash на Windows: .claude/plan КОМАНДА
+# Находит Python 3.8 или новее и запускает plan.py с теми же аргументами.
+# Заглушка python3 из магазина приложений Windows не проходит проверку версии и пропускается.
+
+DIR="$(cd "$(dirname "$0")" && pwd)"
+CHECK="raise SystemExit(__import__('sys').version_info < (3, 8))"
+
+for PY in python3 python
+do
+    if command -v "$PY" >/dev/null 2>&1 && "$PY" -c "$CHECK" >/dev/null 2>&1
+    then
+        exec "$PY" "$DIR/plan.py" "$@"
+    fi
+done
+
+if command -v py >/dev/null 2>&1 && py -3 -c "$CHECK" >/dev/null 2>&1
+then
+    exec py -3 "$DIR/plan.py" "$@"
+fi
+
+echo "ОШИБКА: не найден Python 3.8 или новее. Установите Python 3 и повторите команду."
+exit 1

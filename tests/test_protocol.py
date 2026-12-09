@@ -17,8 +17,13 @@ import subprocess
 import sys
 import tempfile
 
+# Вывод теста - UTF-8 на любой системе
+for stream in [sys.stdout, sys.stderr]:
+    if hasattr(stream, "reconfigure"):
+        stream.reconfigure(encoding="utf-8", errors="replace")
+
 REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-INSTALL = os.path.join(REPO, "install.sh")
+INSTALL = os.path.join(REPO, "install.py")
 PYTHON = sys.executable
 
 # Тест не зависит от глобальных настроек git. Подмодули по локальному пути разрешаем явно
@@ -57,9 +62,12 @@ LINE_ID_RE = re.compile(r"^- \[[^\]]*\] (\S+) ")
 
 # --- Помощники ---
 
-def run(args, cwd):
+def run(args, cwd, extra_env=None):
     """Запускаем команду, возвращаем код выхода и весь вывод."""
-    result = subprocess.run(args, cwd=cwd, env=ENV, capture_output=True, text=True)
+    env = dict(ENV)
+    if extra_env is not None:
+        env.update(extra_env)
+    result = subprocess.run(args, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
     return result.returncode, result.stdout + result.stderr
 
 
@@ -80,7 +88,7 @@ def write(path, text):
     folder = os.path.dirname(path)
     if folder != "":
         os.makedirs(folder, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(text)
 
 
@@ -113,9 +121,10 @@ def make_team(tmp, name):
     seed_context = os.path.join(base, "seed_context")
     run(["git", "clone", "-q", context_remote, seed_context], base)
     configure(seed_context, "lead")
-    run(["bash", INSTALL, "team", seed_context], base)
+    run([PYTHON, INSTALL, "team", seed_context], base)
     write(os.path.join(seed_context, "CHECK_LIST.md"), TEST_PLAN)
     run(["git", "add", "-A"], seed_context)
+    run(["git", "update-index", "--chmod=+x", "plan"], seed_context)
     run(["git", "commit", "-q", "-m", "Team context"], seed_context)
     run(["git", "push", "-q", "-u", "origin", "master"], seed_context)
     # Репозиторий проекта с подмодулем .claude
@@ -144,10 +153,35 @@ def make_team(tmp, name):
 
 def plan(clone, *args):
     """Запускаем plan.py из корня клона проекта."""
+    return plan_env(clone, None, *args)
+
+
+def plan_env(clone, extra_env, *args):
+    """Запускаем plan.py с дополнительными переменными окружения."""
     command = [PYTHON, os.path.join(ctx(clone), "plan.py")]
     for arg in args:
         command.append(arg)
-    return run(command, clone)
+    return run(command, clone, extra_env)
+
+
+def sh_path(path):
+    """Путь для sh: на Windows прямые слеши вместо обратных."""
+    return path.replace("\\", "/")
+
+
+def find_sh():
+    """sh для проверки хука. На Windows - sh из Git for Windows, иначе - системный. None - sh нет."""
+    if os.name != "nt":
+        return shutil.which("sh")
+    code, out = run(["git", "--exec-path"], REPO)
+    root = out.strip()
+    # ...Git/mingw64/libexec/git-core -> ...Git
+    for step in range(3):
+        root = os.path.dirname(root)
+    for candidate in [os.path.join(root, "bin", "sh.exe"), os.path.join(root, "usr", "bin", "sh.exe")]:
+        if os.path.exists(candidate):
+            return candidate
+    return None
 
 
 def remote_line(clone, item_id):
@@ -186,13 +220,13 @@ def project_subjects(clone):
 
 def race_hook(victim, attacker, item_id, tmp):
     """Перед push контекста у victim один раз запускаем claim у attacker: так имитируем гонку."""
-    marker = os.path.join(tmp, "hook_" + os.path.basename(victim) + "_" + item_id)
+    marker = sh_path(os.path.join(tmp, "hook_" + os.path.basename(victim) + "_" + item_id))
     text = "#!/bin/sh\n"
     text = text + f'if [ -f "{marker}" ]\nthen\n    exit 0\nfi\n'
     text = text + f'touch "{marker}"\n'
     text = text + "unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE\n"
-    text = text + f'cd "{attacker}" || exit 0\n'
-    text = text + f'"{PYTHON}" .claude/plan.py claim {item_id} > "{marker}.log" 2>&1\n'
+    text = text + f'cd "{sh_path(attacker)}" || exit 0\n'
+    text = text + f'"{sh_path(PYTHON)}" .claude/plan.py claim {item_id} > "{marker}.log" 2>&1\n'
     text = text + "exit 0\n"
     code, hooks = run(["git", "rev-parse", "--git-path", "hooks"], ctx(victim))
     hooks = hooks.strip()
@@ -206,28 +240,29 @@ def race_hook(victim, attacker, item_id, tmp):
 # --- Сценарии ---
 
 def test_install(tmp):
-    print("1. Установка шаблона (install.sh)")
+    print("1. Установка шаблона (install.py)")
     remote = os.path.join(tmp, "install_context.git")
     run(["git", "init", "-q", "--bare", "-b", "master", remote], tmp)
     context = os.path.join(tmp, "install_context")
     run(["git", "clone", "-q", remote, context], tmp)
-    code, out = run(["bash", INSTALL, "team", context], tmp)
+    code, out = run([PYTHON, INSTALL, "team", context], tmp)
     check("team: шаблон установлен в корень пустого клона репозитория контекста", code == 0, out)
     names = ["CLAUDE.md", "CHECK_LIST.md", "MEMORY.md", "STATUS.md", "FOCUS.example.md", "STYLE.md",
-             "README.md", "PROTOCOL_EXAMPLES.md", "plan.py", "settings.json", ".gitignore", ".gitattributes"]
+             "README.md", "PROTOCOL_EXAMPLES.md", "plan.py", "plan", "plan.cmd", "settings.json",
+             ".gitignore", ".gitattributes"]
     missing = []
     for name in names:
         if not os.path.exists(os.path.join(context, name)):
             missing.append(name)
     check("team: в корне есть все файлы шаблона", len(missing) == 0, "нет: " + ", ".join(missing))
-    code, out = run(["bash", INSTALL, "team", context], tmp)
+    code, out = run([PYTHON, INSTALL, "team", context], tmp)
     check("team: в непустую папку не ставится, код выхода 1", code == 1 and "не пустая" in out, out)
     project = os.path.join(tmp, "install_solo")
     os.makedirs(project)
     run(["git", "init", "-q"], project)
     write(os.path.join(project, ".gitignore"), "node_modules/\n")
     write(os.path.join(project, "README.md"), "# Мой проект\n")
-    code, out = run(["bash", INSTALL, "solo", project], tmp)
+    code, out = run([PYTHON, INSTALL, "solo", project], tmp)
     check("solo: шаблон установлен в .claude/ проекта, код выхода 0", code == 0, out)
     check("solo: в .claude/ есть CLAUDE.md и USER_STYLE.md",
           os.path.exists(os.path.join(project, ".claude", "CLAUDE.md"))
@@ -236,10 +271,10 @@ def test_install(tmp):
           read(os.path.join(project, ".gitignore")) == "node_modules/\n"
           and read(os.path.join(project, "README.md")) == "# Мой проект\n")
     write(os.path.join(project, ".claude", "CLAUDE.md"), "MY RULES\n")
-    code, out = run(["bash", INSTALL, "solo", project], tmp)
+    code, out = run([PYTHON, INSTALL, "solo", project], tmp)
     check("solo: повторная установка - код выхода 1 и список пропущенных", code == 1 and "пропущен" in out, out)
     check("solo: повторная установка не перезаписала файл", read(os.path.join(project, ".claude", "CLAUDE.md")) == "MY RULES\n")
-    code, out = run(["bash", INSTALL, "other", project], tmp)
+    code, out = run([PYTHON, INSTALL, "other", project], tmp)
     check("неизвестный вариант шаблона: код выхода 1", code == 1, out)
 
 
@@ -389,6 +424,26 @@ def test_docs(tmp):
             missing.append(line)
     check("команды корневого README есть в template_team/README.md", len(missing) == 0, "\n".join(missing))
     prompt_root = agent_prompt(root)
+    old_command = "python3 " + ".claude/plan.py"
+    old_installer = "install" + ".sh"
+    found = []
+    for folder, dirs, names in os.walk(REPO):
+        for skip in [".git", "__pycache__"]:
+            if skip in dirs:
+                dirs.remove(skip)
+        for name in names:
+            if name in ["CHANGELOG.md", "todo.md", "FEEDBACK.md", "LICENSE"]:
+                continue
+            try:
+                content = read(os.path.join(folder, name))
+            except UnicodeDecodeError:
+                continue
+            if old_command in content or old_installer in content:
+                found.append(os.path.relpath(os.path.join(folder, name), REPO))
+    check("в документах одна команда запуска .claude/plan и нет старого установщика", len(found) == 0, ", ".join(found))
+    source = read(os.path.join(REPO, "template_team", "plan.py"))
+    check("все вызовы subprocess.run в plan.py читают ответ в UTF-8",
+          source.count("subprocess.run(") == source.count("**GIT_TEXT") and source.count("**GIT_TEXT") > 0)
     check("команда агенту в корневом README и в template_team/README.md одинаковая",
           prompt_root != "" and prompt_root == agent_prompt(team_readme), prompt_root + "\n---\n" + agent_prompt(team_readme))
 
@@ -523,7 +578,7 @@ def test_race(tmp):
 
 
 def test_memory(tmp):
-    print("8. Правки памяти уходят вместе с меткой, конфликт правок останавливает команду")
+    print("8. Память: что уходит вместе с меткой, одновременные правки, посторонние файлы")
     team = make_team(tmp, "memory")
     anna = team["anna"]
     boris = team["boris"]
@@ -539,18 +594,52 @@ def test_memory(tmp):
           code == 0 and "MEMORY.md" in files and "STATUS.md" in files and "CHECK_LIST.md" in files,
           out + "\nфайлы: " + ", ".join(files))
     check("в сообщении коммита видно, какие правки памяти ушли", "(+ память: MEMORY.md, STATUS.md)" in message, message)
+    # Оба агента дописывают по строке в таблицу решений (MEMORY.md merge=union)
+    for nick, clone in [("anna", anna), ("boris", boris)]:
+        path = os.path.join(ctx(clone), "MEMORY.md")
+        write(path, read(path) + f"| 2026-12-09 | решение {nick} | причина {nick} | {nick} |\n")
+    code, out = plan(boris, "claim", "2.1")
+    code2, out2 = plan(anna, "checking", "1.1")
+    run(["git", "fetch", "-q"], ctx(anna))
+    code3, text = run(["git", "show", "origin/master:MEMORY.md"], ctx(anna))
+    check("две строки в таблицу решений: обе команды прошли без остановки", code == 0 and code2 == 0, out + out2)
+    check("обе строки в remote, маркеров конфликта нет",
+          "решение anna" in text and "решение boris" in text and "<<<<<<<" not in text, text)
+    # Цена union: правка одной строки двумя агентами оставляет обе версии
     placeholder = "<Название проекта. Одно предложение: что строим и зачем.>"
     for nick, clone in [("boris", boris), ("anna", anna)]:
         path = os.path.join(ctx(clone), "MEMORY.md")
         write(path, read(path).replace(placeholder, f"Проект {nick}."))
-    code, out = plan(boris, "claim", "2.1")
-    check("boris отправил свою правку MEMORY.md вместе с claim", code == 0, out)
-    code, out = plan(anna, "checking", "1.1")
-    check("anna: правка той же строки конфликтует - команда остановилась", code == 1 and "конфликтуют" in out, out)
+    code, out = plan(boris, "review", "2.1")
+    code2, out2 = plan(anna, "review", "1.1")
     run(["git", "fetch", "-q"], ctx(anna))
-    code, text = run(["git", "show", "origin/master:MEMORY.md"], ctx(anna))
-    check("маркеры конфликта не попали в remote", "<<<<<<<" not in text and "Проект boris." in text, text)
-    check("метка 1.1 в remote не изменилась: [~]", remote_line(anna, "1.1").startswith("- [~] 1.1"))
+    code3, text = run(["git", "show", "origin/master:MEMORY.md"], ctx(anna))
+    check("одна строка, две правки: обе версии в файле, без остановки (цена union)",
+          code == 0 and code2 == 0 and "Проект boris." in text and "Проект anna." in text, out + out2)
+    # Посторонний файл в папке контекста не уходит в remote
+    write(os.path.join(ctx(anna), "выгрузка_заказчика.csv"), "секретные данные\n")
+    code, out = plan(anna, "fail", "1.1")
+    run(["git", "fetch", "-q"], ctx(anna))
+    code2, tree = run(["git", "-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", "origin/master"], ctx(anna))
+    check("посторонний файл не ушел в remote", code == 0 and "выгрузка_заказчика.csv" not in tree, out + "\n" + tree)
+    check("plan.py предупредил о нем, имя читается",
+          "plan.py их не отправил: выгрузка_заказчика.csv" in out, out)
+    os.remove(os.path.join(ctx(anna), "выгрузка_заказчика.csv"))
+    # Файл без union (STYLE.md правит инженер): конфликт правок останавливает команду
+    line = "- Язык и инструменты: <...>."
+    run(["git", "pull", "-q", "--rebase"], ctx(boris))
+    path = os.path.join(ctx(boris), "STYLE.md")
+    write(path, read(path).replace(line, "- Язык и инструменты: Python 3.12."))
+    run(["git", "commit", "-q", "-am", "style: boris"], ctx(boris))
+    run(["git", "push", "-q"], ctx(boris))
+    path = os.path.join(ctx(anna), "STYLE.md")
+    write(path, read(path).replace(line, "- Язык и инструменты: Go 1.23."))
+    code, out = plan(anna, "checking", "1.1")
+    check("конфликт правок в STYLE.md: команда остановилась", code == 1 and "конфликтуют" in out, out)
+    run(["git", "fetch", "-q"], ctx(anna))
+    code2, text = run(["git", "show", "origin/master:STYLE.md"], ctx(anna))
+    check("маркеры конфликта не попали в remote", "<<<<<<<" not in text and "Python 3.12" in text, text)
+    check("метка 1.1 в remote не изменилась: [!]", remote_line(anna, "1.1").startswith("- [!] 1.1"))
 
 
 def test_stale(tmp):
@@ -647,20 +736,65 @@ def test_hook(tmp):
         check("settings.json читается как JSON", False, str(error))
         return
     check("settings.json читается, matcher = compact", matcher == "compact")
-    hook_env = dict(ENV)
-    hook_env["CLAUDE_PROJECT_DIR"] = anna
+    sh = find_sh()
+    if sh is None:
+        print("  хук не проверен: на этой машине нет sh")
+        return
+    hook_env = {"CLAUDE_PROJECT_DIR": sh_path(anna)}
     shutil.copy(os.path.join(ctx(anna), "FOCUS.example.md"), os.path.join(ctx(anna), "FOCUS.md"))
-    result = subprocess.run(["sh", "-c", command], cwd=tmp, env=hook_env, capture_output=True, text=True)
-    check("хук выводит .claude/FOCUS.md проекта", result.returncode == 0 and "# FOCUS" in result.stdout,
-          result.stdout + result.stderr)
+    code, out = run([sh, "-c", command], tmp, hook_env)
+    check("хук выводит .claude/FOCUS.md проекта", code == 0 and "# FOCUS" in out, out)
     os.remove(os.path.join(ctx(anna), "FOCUS.md"))
-    result = subprocess.run(["sh", "-c", command], cwd=tmp, env=hook_env, capture_output=True, text=True)
-    check("без FOCUS.md хук подсказывает, как его создать",
-          result.returncode == 0 and "FOCUS.example.md" in result.stdout, result.stdout + result.stderr)
+    code, out = run([sh, "-c", command], tmp, hook_env)
+    check("без FOCUS.md хук подсказывает, как его создать", code == 0 and "FOCUS.example.md" in out, out)
+
+
+def test_platform(tmp):
+    print("13. Windows: кодировка вывода, концы строк, обертка запуска")
+    team = make_team(tmp, "platform")
+    anna = team["anna"]
+    # Вывод в канал с кодировкой cp1252 - как у агента на Windows
+    cp1252 = {"PYTHONIOENCODING": "cp1252"}
+    failed = []
+    last = ""
+    for args in [["status"], ["claim"], ["checking", "1.1"], ["review", "1.1"]]:
+        code, out = plan_env(anna, cp1252, *args)
+        last = out
+        if code != 0:
+            failed.append(" ".join(args) + ": " + out)
+    check("полный цикл пункта с выводом в cp1252 проходит без ошибок", len(failed) == 0, "\n".join(failed))
+    check("кириллица в выводе читается", "Сделано: 1.1" in last, last)
+    # Кодировка процесса без UTF-8 (POSIX с локалью C): кириллица в тексте коммита не должна ломать скрипт
+    no_utf8 = {"LC_ALL": "C", "LANG": "C", "PYTHONCOERCECLOCALE": "0", "PYTHONUTF8": "0", "PYTHONIOENCODING": ""}
+    code, out = plan_env(anna, no_utf8, "fail", "1.1")
+    files, message = last_context_commit(anna)
+    check("смена метки при кодировке процесса без UTF-8 проходит", code == 0 and "Сделано: 1.1" in out, out)
+    check("кириллица в тексте коммита сохранилась", message.endswith("- Схема"), message)
+    # План в remote и на диске - с концами строк LF, коммит меняет одну строку
+    run(["git", "fetch", "-q"], ctx(anna))
+    code, text = run(["git", "show", "origin/master:CHECK_LIST.md"], ctx(anna))
+    code, numstat = run(["git", "show", "--numstat", "--format=", "origin/master"], ctx(anna))
+    with open(os.path.join(ctx(anna), "CHECK_LIST.md"), "rb") as handle:
+        raw = handle.read()
+    check("в плане нет концов строк CRLF: ни в remote, ни на диске", "\r" not in text and b"\r" not in raw)
+    check("коммит смены метки меняет одну строку плана", numstat.strip() == "1\t1\tCHECK_LIST.md", numstat)
+    # Обертка запуска
+    if os.name == "nt":
+        command = ["cmd", "/c", os.path.join(ctx(anna), "plan.cmd"), "status"]
+    else:
+        command = [os.path.join(ctx(anna), "plan"), "status"]
+    code, out = run(command, anna)
+    check("обертка запускает status", code == 0 and "Твой ник" in out, out)
+    code, out = run(["git", "ls-files", "-s", "plan"], ctx(anna))
+    check("обертка plan в репозитории контекста исполняемая (100755)", out.startswith("100755"), out)
 
 
 def main():
-    tmp = tempfile.mkdtemp(prefix="general_condition_test_")
+    tmp = tempfile.mkdtemp(prefix="agents_context_sync_test_")
+    # Пустой глобальный конфиг git: тест не зависит от настроек машины
+    empty_config = os.path.join(tmp, "empty_gitconfig")
+    write(empty_config, "")
+    ENV["GIT_CONFIG_GLOBAL"] = empty_config
     try:
         test_install(tmp)
         test_check(tmp)
@@ -674,6 +808,7 @@ def main():
         test_guards(tmp)
         test_journal(tmp)
         test_hook(tmp)
+        test_platform(tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     passed = 0

@@ -13,6 +13,11 @@
 import os
 import sys
 
+# Вывод - UTF-8 на любой системе
+for stream in [sys.stdout, sys.stderr]:
+    if hasattr(stream, "reconfigure"):
+        stream.reconfigure(encoding="utf-8", errors="replace")
+
 REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 SKIP_DIRS = [".git", "__pycache__"]
 SKIP_FILES = ["LICENSE"]

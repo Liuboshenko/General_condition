@@ -13,7 +13,7 @@
 | `FOCUS.md` | личный фокус инженера anna. В настоящем репозитории контекста этот файл не попадает в git |
 
 Остальные файлы шаблона здесь не повторяются, потому что при настройке они не меняются:
-`README.md`, `PROTOCOL_EXAMPLES.md`, `plan.py`, `settings.json`, `.gitignore`, `.gitattributes`, `FOCUS.example.md`.
+`README.md`, `PROTOCOL_EXAMPLES.md`, `plan.py`, `plan`, `plan.cmd`, `settings.json`, `.gitignore`, `.gitattributes`, `FOCUS.example.md`.
 В `CLAUDE.md` при настройке заполнен только раздел 8:
 
 ```
@@ -46,10 +46,10 @@
 
 ## Проверка
 
-Из корня репозитория General_condition:
+Из корня репозитория agents-context-sync-template:
 
 ```bash
-python3 template_team/plan.py check examples/team_todo_api/CHECK_LIST.md
+template_team/plan check examples/team_todo_api/CHECK_LIST.md
 ```
 
 Ожидаемый ответ: в строке `План корректен` стоит `ДА`.

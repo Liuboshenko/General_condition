@@ -4,7 +4,7 @@
 > и файлы памяти. После адаптации шаблона под проект README можно оставить как справку
 > или удалить - на работу агента он не влияет.
 >
-> Шаблон General_condition, вариант template_solo, версия 0.2.0.
+> Шаблон agents-context-sync-template, вариант template_solo, версия 0.2.0.
 > Если нужно быстро начать - раздел 4. Если нужно понять суть - разделы 1-3. Адаптация - раздел 5.
 
 ---
@@ -79,14 +79,14 @@
 ### Шаг 0. Установить шаблон в проект
 
 Память лежит в папке `.claude/` внутри проекта: Claude Code читает `.claude/CLAUDE.md` сам.
-Установка из репозитория General_condition. Существующие файлы проекта не перезаписываются:
+Установка из репозитория agents-context-sync-template. Существующие файлы проекта не перезаписываются:
 
 ```bash
-git clone https://github.com/Liuboshenko/General_condition.git /tmp/general_condition
-bash /tmp/general_condition/install.sh solo ПАПКА_ПРОЕКТА
+git clone https://github.com/Liuboshenko/agents-context-sync-template.git /tmp/agents-context-sync-template
+python3 /tmp/agents-context-sync-template/install.py solo ПАПКА_ПРОЕКТА
 ```
 
-Если install.sh сообщил о пропущенных файлах - в проекте уже были файлы с такими именами.
+На Windows вместо `python3` пишите `py -3`. Если install.py сообщил о пропущенных файлах - в проекте уже были файлы с такими именами.
 Объедините их с файлами шаблона вручную.
 
 ### Шаг 1. Заполнить CLAUDE.md
