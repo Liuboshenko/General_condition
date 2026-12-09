@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo 'Контекст сжат. Текущий .claude/FOCUS.md:' && cat \"$CLAUDE_PROJECT_DIR/.claude/FOCUS.md\""
+          }
+        ]
+      }
+    ]
+  }
+}
