@@ -1,0 +1,22 @@
+name: check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Правила текста во всех файлах
+        run: python3 tests/check_text.py
+
+      - name: Формат плана шаблона и примера
+        run: |
+          python3 template_team/plan.py check
+          python3 template_team/plan.py check examples/team_todo_api/CHECK_LIST.md
+
+      - name: Тест протокола - два агента и общий remote
+        run: python3 tests/test_protocol.py
