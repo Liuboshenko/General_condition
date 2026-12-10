@@ -74,6 +74,7 @@ cp .context/FOCUS.example.md .context/FOCUS.md
 ```
 
 The nick comes from `.context/MEMORY.md`, section 5. The connection works if the `status` output shows your nick in the `Твой ник` line.
+If you work in Claude Code, install the FOCUS.md hook once: [template_team/README.md](template_team/README.md), section 6.
 
 ### Step 3. Every session: direct the agent
 

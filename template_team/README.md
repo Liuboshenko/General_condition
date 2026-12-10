@@ -31,8 +31,7 @@
 | `PROTOCOL_EXAMPLES.md` | разбор примеров | общий |
 | `plan.py` | скрипт плана | общий |
 | `plan`, `plan.cmd` | обертки запуска: находят Python и запускают plan.py. `plan` - для bash, `plan.cmd` - для cmd и PowerShell | общий |
-| `settings.json` | настройка Claude Code: показать FOCUS.md после сжатия контекста | общий |
-| `settings.local.json` | личные настройки Claude Code, если они есть | личный, не попадает в git |
+| `claude-settings.example.json` | образец хука Claude Code: показать FOCUS.md после сжатия контекста. Ставится в `.claude/settings.local.json` проекта, раздел 6 | общий |
 | `.gitignore`, `.gitattributes` | личные файлы не попадают в git, концы строк LF на всех системах, записи журнала и памяти сливаются без конфликтов | общий |
 | `README.md` | эта инструкция | общий |
 
@@ -122,6 +121,7 @@ cp .context/FOCUS.example.md .context/FOCUS.md
   Подключение прошло, если в выводе в строке `Твой ник` стоит ваш ник.
 - Если проект уже склонирован без `--recurse-submodules`, папка `.context` пустая. Заполните ее: `git submodule update --init`.
 - Нужны права: push в репозиторий контекста, push веток и открытие PR в репозитории проекта.
+- Если работаете в Claude Code, один раз поставьте хук FOCUS.md: раздел 6.
 
 Первая команда агенту в каждой сессии:
 
@@ -169,9 +169,18 @@ git -C .context push
 ### Claude Code
 
 - Не читает `.context/AGENTS.md` сам: первой командой в каждой сессии дайте команду из раздела 3.
-- `.context/settings.json` - часть репозитория контекста, общая для всей команды:
-  после каждого сжатия контекста хук выводит агенту `FOCUS.md`.
-  Личные настройки Claude Code сохраняет в `.context/settings.local.json`, он в `.gitignore`.
+- Хук выводит агенту `FOCUS.md` после каждого сжатия контекста. Образец хука - `.context/claude-settings.example.json`.
+  Claude Code читает настройки только из папки `.claude/` проекта, поэтому каждый инженер на Claude Code
+  ставит хук себе один раз, из корня проекта:
+
+```bash
+mkdir -p .claude
+cp .context/claude-settings.example.json .claude/settings.local.json
+echo ".claude/settings.local.json" >> .git/info/exclude
+```
+
+- Если `.claude/settings.local.json` уже есть, не копируйте образец поверх: перенесите в этот файл раздел `hooks` из образца.
+  Последняя команда прячет личный файл от git проекта и не меняет `.gitignore` проекта.
 - Чтобы агент сам открывал PR, нужен GitHub CLI (`gh`), выполните один раз `gh auth login`. Без `gh` PR открывает инженер.
 - Чтобы сжатие начиналось раньше, задайте переменную окружения `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`:
   процент (1-100), при котором запускается авто-сжатие (документация Claude Code, страница env-vars).

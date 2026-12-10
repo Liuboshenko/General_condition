@@ -13,7 +13,7 @@
 | `FOCUS.md` | личный фокус инженера anna. В настоящем репозитории контекста этот файл не попадает в git |
 
 Остальные файлы шаблона здесь не повторяются, потому что при настройке они не меняются:
-`README.md`, `PROTOCOL_EXAMPLES.md`, `plan.py`, `plan`, `plan.cmd`, `settings.json`, `.gitignore`, `.gitattributes`, `FOCUS.example.md`.
+`README.md`, `PROTOCOL_EXAMPLES.md`, `plan.py`, `plan`, `plan.cmd`, `claude-settings.example.json`, `.gitignore`, `.gitattributes`, `FOCUS.example.md`.
 В `AGENTS.md` при настройке заполнен только раздел 8:
 
 ```

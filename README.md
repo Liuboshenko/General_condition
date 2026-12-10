@@ -73,6 +73,7 @@ cp .context/FOCUS.example.md .context/FOCUS.md
 ```
 
 Ник берется из `.context/MEMORY.md`, раздел 5. Подключение прошло, если в выводе `status` в строке `Твой ник` стоит ваш ник.
+Если работаете в Claude Code, один раз поставьте хук FOCUS.md: [template_team/README.md](template_team/README.md), раздел 6.
 
 ### Шаг 3. Каждая сессия: направить агента
 

@@ -248,7 +248,7 @@ def test_install(tmp):
     code, out = run([PYTHON, INSTALL, "team", context], tmp)
     check("team: шаблон установлен в корень пустого клона репозитория контекста", code == 0, out)
     names = ["AGENTS.md", "CHECK_LIST.md", "MEMORY.md", "STATUS.md", "FOCUS.example.md", "STYLE.md",
-             "README.md", "PROTOCOL_EXAMPLES.md", "plan.py", "plan", "plan.cmd", "settings.json",
+             "README.md", "PROTOCOL_EXAMPLES.md", "plan.py", "plan", "plan.cmd", "claude-settings.example.json",
              ".gitignore", ".gitattributes"]
     missing = []
     for name in names:
@@ -724,18 +724,18 @@ def test_journal(tmp):
 
 
 def test_hook(tmp):
-    print("12. Хук Claude Code из settings.json")
+    print("12. Хук Claude Code из claude-settings.example.json")
     team = make_team(tmp, "hook")
     anna = team["anna"]
     try:
-        with open(os.path.join(ctx(anna), "settings.json"), encoding="utf-8") as handle:
+        with open(os.path.join(ctx(anna), "claude-settings.example.json"), encoding="utf-8") as handle:
             settings = json.load(handle)
         command = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
         matcher = settings["hooks"]["SessionStart"][0]["matcher"]
     except Exception as error:
-        check("settings.json читается как JSON", False, str(error))
+        check("claude-settings.example.json читается как JSON", False, str(error))
         return
-    check("settings.json читается, matcher = compact", matcher == "compact")
+    check("claude-settings.example.json читается, matcher = compact", matcher == "compact")
     sh = find_sh()
     if sh is None:
         print("  хук не проверен: на этой машине нет sh")
