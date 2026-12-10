@@ -247,7 +247,7 @@ def test_install(tmp):
     run(["git", "clone", "-q", remote, context], tmp)
     code, out = run([PYTHON, INSTALL, "team", context], tmp)
     check("team: шаблон установлен в корень пустого клона репозитория контекста", code == 0, out)
-    names = ["CLAUDE.md", "CHECK_LIST.md", "MEMORY.md", "STATUS.md", "FOCUS.example.md", "STYLE.md",
+    names = ["AGENTS.md", "CHECK_LIST.md", "MEMORY.md", "STATUS.md", "FOCUS.example.md", "STYLE.md",
              "README.md", "PROTOCOL_EXAMPLES.md", "plan.py", "plan", "plan.cmd", "settings.json",
              ".gitignore", ".gitattributes"]
     missing = []
@@ -264,16 +264,16 @@ def test_install(tmp):
     write(os.path.join(project, "README.md"), "# Мой проект\n")
     code, out = run([PYTHON, INSTALL, "solo", project], tmp)
     check("solo: шаблон установлен в .context/ проекта, код выхода 0", code == 0, out)
-    check("solo: в .context/ есть CLAUDE.md и USER_STYLE.md",
-          os.path.exists(os.path.join(project, ".context", "CLAUDE.md"))
+    check("solo: в .context/ есть AGENTS.md и USER_STYLE.md",
+          os.path.exists(os.path.join(project, ".context", "AGENTS.md"))
           and os.path.exists(os.path.join(project, ".context", "USER_STYLE.md")))
     check("solo: .gitignore и README.md проекта не тронуты",
           read(os.path.join(project, ".gitignore")) == "node_modules/\n"
           and read(os.path.join(project, "README.md")) == "# Мой проект\n")
-    write(os.path.join(project, ".context", "CLAUDE.md"), "MY RULES\n")
+    write(os.path.join(project, ".context", "AGENTS.md"), "MY RULES\n")
     code, out = run([PYTHON, INSTALL, "solo", project], tmp)
     check("solo: повторная установка - код выхода 1 и список пропущенных", code == 1 and "пропущен" in out, out)
-    check("solo: повторная установка не перезаписала файл", read(os.path.join(project, ".context", "CLAUDE.md")) == "MY RULES\n")
+    check("solo: повторная установка не перезаписала файл", read(os.path.join(project, ".context", "AGENTS.md")) == "MY RULES\n")
     code, out = run([PYTHON, INSTALL, "other", project], tmp)
     check("неизвестный вариант шаблона: код выхода 1", code == 1, out)
 
@@ -373,10 +373,10 @@ def code_lines(text):
 
 
 def agent_prompt(text):
-    """Команда агенту: цитата, которая начинается словами 'Прочитай .context/CLAUDE.md'."""
+    """Команда агенту: цитата, которая начинается словами 'Прочитай .context/AGENTS.md'."""
     lines = text.split("\n")
     for index in range(len(lines)):
-        if lines[index].startswith("> Прочитай .context/CLAUDE.md"):
+        if lines[index].startswith("> Прочитай .context/AGENTS.md"):
             prompt = []
             while index < len(lines) and lines[index].startswith("> "):
                 prompt.append(lines[index])
@@ -388,7 +388,7 @@ def agent_prompt(text):
 def test_docs(tmp):
     print("4. Документы не расходятся с plan.py и друг с другом")
     module = load_plan_module()
-    claude = read(os.path.join(REPO, "template_team", "CLAUDE.md"))
+    claude = read(os.path.join(REPO, "template_team", "AGENTS.md"))
     rows = {}
     for line in claude.split("\n"):
         match = re.match(r"^\| `(\w+)[^|]*\| ([^|]+) \| ([^|]+) \|", line)
@@ -402,8 +402,8 @@ def test_docs(tmp):
         allowed, new_mark = module.TRANSITIONS[command]
         if command not in rows or rows[command][0] != allowed or rows[command][1] != [new_mark]:
             same = False
-            details.append(f"{command}: в plan.py {allowed} -> {new_mark}, в CLAUDE.md {rows.get(command)}")
-    check("таблица команд CLAUDE.md совпадает с переходами меток в plan.py", same, "\n".join(details))
+            details.append(f"{command}: в plan.py {allowed} -> {new_mark}, в AGENTS.md {rows.get(command)}")
+    check("таблица команд AGENTS.md совпадает с переходами меток в plan.py", same, "\n".join(details))
     checklist = read(os.path.join(REPO, "template_team", "CHECK_LIST.md"))
     meanings = {}
     for line in checklist.split("\n"):

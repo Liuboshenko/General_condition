@@ -78,7 +78,7 @@ cp .context/FOCUS.example.md .context/FOCUS.md
 
 Откройте агента (Claude Code, Qwen Code) в корне репозитория проекта и дайте команду:
 
-> Прочитай .context/CLAUDE.md и работай по нему: начни с .context/plan status, затем продолжи свой пункт
+> Прочитай .context/AGENTS.md и работай по нему: начни с .context/plan status, затем продолжи свой пункт
 > или возьми новый и доведи его до PR в репозиторий проекта. Если папка .context пустая - сначала выполни
 > git submodule update --init.
 
@@ -103,7 +103,7 @@ cp .context/FOCUS.example.md .context/FOCUS.md
 - У одного ника в работе один пункт. Пункт с зависимостями можно взять, только когда все зависимости в `[v]`,
   то есть их PR уже влиты в основную ветку проекта.
 
-Это поведение проверяет `tests/test_protocol.py`. Точные правила агента - [template_team/CLAUDE.md](template_team/CLAUDE.md),
+Это поведение проверяет `tests/test_protocol.py`. Точные правила агента - [template_team/AGENTS.md](template_team/AGENTS.md),
 разбор примеров - [template_team/PROTOCOL_EXAMPLES.md](template_team/PROTOCOL_EXAMPLES.md),
 заполненный пример - [examples/team_todo_api](examples/team_todo_api).
 

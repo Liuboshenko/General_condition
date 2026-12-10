@@ -14,7 +14,7 @@
 
 Остальные файлы шаблона здесь не повторяются, потому что при настройке они не меняются:
 `README.md`, `PROTOCOL_EXAMPLES.md`, `plan.py`, `plan`, `plan.cmd`, `settings.json`, `.gitignore`, `.gitattributes`, `FOCUS.example.md`.
-В `CLAUDE.md` при настройке заполнен только раздел 8:
+В `AGENTS.md` при настройке заполнен только раздел 8:
 
 ```
 ## 8. Правила проекта

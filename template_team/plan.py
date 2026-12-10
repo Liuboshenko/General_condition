@@ -113,7 +113,7 @@ PLAN_NAME = "CHECK_LIST.md"
 PLAN_FILE = os.path.join(MEMORY_DIR, PLAN_NAME)
 
 # Файлы, которые инженер заполняет при первой настройке
-SETUP_FILES = ["CLAUDE.md", "CHECK_LIST.md", "MEMORY.md", "STATUS.md", "STYLE.md"]
+SETUP_FILES = ["AGENTS.md", "CHECK_LIST.md", "MEMORY.md", "STATUS.md", "STYLE.md"]
 
 # Файлы, которые plan.py отправляет вместе с меткой. Остальные файлы папки контекста он не коммитит
 SENT_FILES = ["CHECK_LIST.md", "MEMORY.md", "STATUS.md"]

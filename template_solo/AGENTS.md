@@ -1,4 +1,4 @@
-# CLAUDE.md - правила агента в проекте одного автора
+# AGENTS.md - правила агента в проекте одного автора
 
 Шаблон agents-context-sync-template, вариант template_solo, версия 0.2.0.
 Проект, автор и проверяющий - в шапке `.context/MEMORY.md`.

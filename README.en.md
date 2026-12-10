@@ -79,11 +79,11 @@ The nick comes from `.context/MEMORY.md`, section 5. The connection works if the
 
 Open the agent (Claude Code, Qwen Code) in the root of the project repository and give it this command (in Russian, like the templates):
 
-> Прочитай .context/CLAUDE.md и работай по нему: начни с .context/plan status, затем продолжи свой пункт
+> Прочитай .context/AGENTS.md и работай по нему: начни с .context/plan status, затем продолжи свой пункт
 > или возьми новый и доведи его до PR в репозиторий проекта. Если папка .context пустая - сначала выполни
 > git submodule update --init.
 
-It means: read .context/CLAUDE.md and follow it, start with `plan.py status`, continue your item or take a new one
+It means: read .context/AGENTS.md and follow it, start with `plan.py status`, continue your item or take a new one
 and bring it to a PR in the project repository, if `.context` is empty run `git submodule update --init` first.
 
 ### What the agent does next
@@ -107,7 +107,7 @@ Why teammates' work does not overlap:
 - One nick has one item in work. An item with dependencies can be taken only when all its dependencies are `[v]`,
   that is, their PRs are already merged into the project's main branch.
 
-`tests/test_protocol.py` checks this behavior. Exact agent rules - [template_team/CLAUDE.md](template_team/CLAUDE.md),
+`tests/test_protocol.py` checks this behavior. Exact agent rules - [template_team/AGENTS.md](template_team/AGENTS.md),
 worked examples - [template_team/PROTOCOL_EXAMPLES.md](template_team/PROTOCOL_EXAMPLES.md),
 filled-in example - [examples/team_todo_api](examples/team_todo_api).
 
