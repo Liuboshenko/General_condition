@@ -11,19 +11,99 @@
 - `plan.py` пишет вывод и читает ответы git в UTF-8: на Windows кириллица больше не роняет скрипт.
 - `plan.py` записывает план с концами строк LF. `.gitattributes`: `* text=auto eol=lf`, обертка для cmd - с CRLF.
 - Обертки `plan` (bash) и `plan.cmd` (cmd, PowerShell) сами находят Python 3.8 или новее.
-  Команда запуска во всех документах - `.claude/plan КОМАНДА`.
+  Команда запуска во всех документах - `.context/plan КОМАНДА`.
 - `MEMORY.md merge=union`: одновременные записи в память не останавливают работу.
 - Вместе с меткой уходят только `CHECK_LIST.md`, `MEMORY.md` и `STATUS.md`. О других файлах в папке контекста
   скрипт предупреждает и не отправляет их. Имена файлов в выводе не экранируются.
 - `install.py` вместо `install.sh`.
 - CI проверяет Ubuntu и Windows, тест не вызывает bash напрямую.
 
-### Переход с 0.2.0 для этапа A
+### Любой агент: AGENTS.md и папка .context
 
-1. Скопируйте в репозиторий контекста из `template_team/`: `plan.py`, `plan`, `plan.cmd`, `.gitattributes`.
-   В `CLAUDE.md` замените разделы 1-7 разделами из шаблона, раздел 8 с правилами проекта оставьте.
-2. В папке контекста: `git update-index --chmod=+x plan`, затем `git add --renormalize .`, коммит и push.
-3. Каждый инженер запускает скрипт командой `.claude/plan КОМАНДА` вместо `python3 .claude/plan.py КОМАНДА`.
+Ломает совместимость с 0.2.0: меняются имя файла правил и папка контекста в проекте.
+
+- Правила агента - `AGENTS.md` вместо `CLAUDE.md`. Это имя сами читают Claude Code (версия 2.1.277 или новее,
+  если рядом нет `CLAUDE.md`), Qwen Code, Cursor, Codex и другие агенты.
+- Папка контекста в проекте - `.context/` вместо `.claude/`. Папка `.claude/` проекта остается для настроек Claude Code.
+- Агент находит правила по строке в `AGENTS.md` корня проекта. Первая команда агенту осталась запасным путем.
+- `settings.json` стал образцом `claude-settings.example.json`. Claude Code читает настройки только из `.claude/` проекта,
+  поэтому инженер на Claude Code ставит хук себе в `.claude/settings.local.json`. Строка `settings.local.json`
+  убрана из `.gitignore` контекста.
+- Оба шаблона, пример и `install.py` переведены на новые имена. `install.py solo` ставит шаблон в `.context/`.
+- Тест проверяет: строка для корня проекта одинакова в обоих README, в документах нет старых путей `.claude/`
+  контекста, в `template_team` нет файлов одного агента, кроме образца хука.
+
+### Переход с 0.2.0
+
+Порядок проверен в песочнице: два инженера, контекст 0.2.0, правка памяти в stash.
+Команды записаны для bash. Пункт 1 и пункт 2 делает один инженер, пункт 3 - каждый другой инженер.
+
+Перед переходом каждый инженер выполняет `git -C .claude status --short`. Если команда что-то вывела,
+сохраните правки: `git -C .claude stash`. После перехода верните их: `git -C .context stash pop`.
+
+1. Репозиторий контекста, в своем клоне на основной ветке:
+   - скопируйте из `template_team/`: `AGENTS.md`, `README.md`, `PROTOCOL_EXAMPLES.md`, `plan.py`, `plan`, `plan.cmd`,
+     `.gitignore`, `.gitattributes`, `claude-settings.example.json`.
+   - перенесите в `AGENTS.md` раздел 8 с правилами проекта из старого `CLAUDE.md`.
+   - выполните:
+
+```bash
+git rm CLAUDE.md settings.json
+git add -A
+git update-index --chmod=+x plan
+git add --renormalize .
+git commit -m "Context 0.3.0"
+git push
+```
+
+2. Репозиторий проекта, в корне на основной ветке. `git mv` переносит подмодуль вместе с личными файлами
+   и сам правит путь в `.gitmodules`.
+
+```bash
+git mv .claude .context
+# добавьте строку в AGENTS.md корня проекта: template_team/README.md, раздел 2, шаг 3
+git add AGENTS.md
+git commit -m "Move team context to .context"
+python3 .context/plan.py status
+```
+
+   Отправьте коммит в основную ветку проекта (push или PR). Первый запуск - через `python3 .context/plan.py`:
+   подмодуль еще на старой версии контекста, обертки `plan` в нем нет. Команда сама переключит контекст на свежую версию.
+   Если у вас был `settings.local.json` Claude Code, он переехал в `.context/`. Верните его:
+   `mkdir -p .claude && mv .context/settings.local.json .claude/`.
+
+3. Каждый другой инженер, когда коммит из пункта 2 попал в основную ветку проекта, - в корне проекта на основной ветке:
+
+```bash
+git pull
+git submodule update --init
+mv .claude/FOCUS.md .context/FOCUS.md
+cd .claude
+rm -rf .git CLAUDE.md CHECK_LIST.md MEMORY.md STATUS.md STYLE.md FOCUS.example.md PROTOCOL_EXAMPLES.md README.md plan.py plan plan.cmd settings.json .gitignore .gitattributes __pycache__
+cd ..
+python3 .context/plan.py status
+```
+
+   После `git pull` старая папка `.claude/` остается на диске: в ней старая копия контекста и личные файлы.
+   Команда `rm` удаляет только файлы контекста, личный `settings.local.json` Claude Code остается в `.claude/`.
+   Если папка стала пустой, удалите ее: `rmdir .claude`.
+
+4. Инженеры на Claude Code ставят хук: `template_team/README.md`, раздел 6. Если `.claude/settings.local.json` уже есть,
+   перенесите в него раздел `hooks` из `.context/claude-settings.example.json`.
+5. Дальше скрипт запускается командой `.context/plan КОМАНДА`.
+
+Одиночный шаблон. В нем `.claude/` - и память, и настройки Claude Code, поэтому переносятся только файлы памяти,
+`CLAUDE.md` - под именем `AGENTS.md`. Из корня проекта (если `.claude/` не в git - `mv` вместо `git mv`):
+
+```bash
+mkdir .context
+git mv .claude/CLAUDE.md .context/AGENTS.md
+git mv .claude/MEMORY.md .claude/CHECK_LIST.md .claude/STATUS.md .claude/FOCUS.md .claude/STATE.md .claude/USER_STYLE.md .claude/README.md .context/
+```
+
+`settings.json` остается в `.claude/`: в команде хука замените `.claude/FOCUS.md` на `.context/FOCUS.md`.
+В файлах памяти замените `.claude/` на `.context/` и `CLAUDE.md` на `AGENTS.md`.
+Строка для агента в `AGENTS.md` корня проекта - `template_solo/README.md`, раздел 5, шаг 0.
 
 ## 0.2.0 - 2026-12-09
 
