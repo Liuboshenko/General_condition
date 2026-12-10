@@ -11,7 +11,7 @@
 | | `template_team` | `template_solo` |
 |---|---|---|
 | Кто работает | команда, у каждого инженера свой агент | один автор и его агент |
-| Где лежит память | отдельный репозиторий контекста, подключен к проекту подмодулем `.claude/` | папка `.claude/` внутри проекта |
+| Где лежит память | отдельный репозиторий контекста, подключен к проекту подмодулем `.context/` | папка `.context/` внутри проекта |
 | План | общий, пункт берется командой `plan.py claim` | чек-лист по критериям приемки, с баллами |
 | Как работа попадает в проект | ветка пункта и PR | как принято у автора |
 | Стиль | `STYLE.md` - общий стиль команды, необязательный | `USER_STYLE.md` - стиль автора, снятый с образца его работы |
@@ -23,7 +23,7 @@
 
 ```
 репозиторий проекта: код и документация       работа идет в ветке N.M-НИК и попадает в основную ветку через PR
-  .claude/  - репозиторий контекста           план, память, plan.py. Свой remote и своя история коммитов
+  .context/  - репозиторий контекста           план, память, plan.py. Свой remote и своя история коммитов
 ```
 
 Репозиториев два, чтобы история проекта не засорялась. Каждая смена метки плана - это коммит в репозиторий контекста,
@@ -31,7 +31,7 @@
 `git status` проекта его изменений не видит, а `git add -A` его не добавляет.
 
 Команды ниже записаны для bash: Linux, macOS и Git Bash на Windows. В cmd и PowerShell пишите `py -3` вместо `python3`
-и `.claude\plan.cmd` вместо `.claude/plan`.
+и `.context\plan.cmd` вместо `.context/plan`.
 
 ### Шаг 1. Один раз на команду: создать и подключить репозиторий контекста
 
@@ -54,33 +54,32 @@ git push -u origin HEAD
 
 ```bash
 cd ПАПКА_ПРОЕКТА
-git submodule add --name context АДРЕС_РЕПОЗИТОРИЯ_КОНТЕКСТА .claude
+git submodule add --name context АДРЕС_РЕПОЗИТОРИЯ_КОНТЕКСТА .context
 git config -f .gitmodules submodule.context.ignore all
-git add .gitmodules .claude
+git add .gitmodules .context
 git commit -m "Add team context"
 ```
 
-Что заполнить, как защитить ветки и что делать, если в проекте уже есть папка `.claude/`, -
-[template_team/README.md](template_team/README.md), раздел 2.
+Что заполнить и как защитить ветки - [template_team/README.md](template_team/README.md), раздел 2.
 
 ### Шаг 2. Один раз на инженера: подключиться
 
 ```bash
 git clone --recurse-submodules АДРЕС_РЕПОЗИТОРИЯ_ПРОЕКТА
 cd ПАПКА_ПРОЕКТА
-git -C .claude config plan.nick НИК
-cp .claude/FOCUS.example.md .claude/FOCUS.md
-.claude/plan status
+git -C .context config plan.nick НИК
+cp .context/FOCUS.example.md .context/FOCUS.md
+.context/plan status
 ```
 
-Ник берется из `.claude/MEMORY.md`, раздел 5. Подключение прошло, если в выводе `status` в строке `Твой ник` стоит ваш ник.
+Ник берется из `.context/MEMORY.md`, раздел 5. Подключение прошло, если в выводе `status` в строке `Твой ник` стоит ваш ник.
 
 ### Шаг 3. Каждая сессия: направить агента
 
 Откройте агента (Claude Code, Qwen Code) в корне репозитория проекта и дайте команду:
 
-> Прочитай .claude/CLAUDE.md и работай по нему: начни с .claude/plan status, затем продолжи свой пункт
-> или возьми новый и доведи его до PR в репозиторий проекта. Если папка .claude пустая - сначала выполни
+> Прочитай .context/CLAUDE.md и работай по нему: начни с .context/plan status, затем продолжи свой пункт
+> или возьми новый и доведи его до PR в репозиторий проекта. Если папка .context пустая - сначала выполни
 > git submodule update --init.
 
 ### Что агент делает дальше
@@ -115,8 +114,8 @@ git clone https://github.com/Liuboshenko/agents-context-sync-template.git /tmp/a
 python3 /tmp/agents-context-sync-template/install.py solo ПАПКА_ПРОЕКТА
 ```
 
-Шаблон копируется в папку `ПАПКА_ПРОЕКТА/.claude/`. Файлы, которые там уже есть, не перезаписываются:
-install.py печатает их список и завершается с кодом 1. Дальше - адаптация по `.claude/README.md`, раздел 5.
+Шаблон копируется в папку `ПАПКА_ПРОЕКТА/.context/`. Файлы, которые там уже есть, не перезаписываются:
+install.py печатает их список и завершается с кодом 1. Дальше - адаптация по `.context/README.md`, раздел 5.
 
 ## Что в репозитории
 

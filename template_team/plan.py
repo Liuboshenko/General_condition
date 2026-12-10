@@ -2,7 +2,7 @@
 """plan.py - общий план команды в репозитории контекста.
 
 Репозиторий контекста (план и память команды) подключен к репозиторию проекта
-подмодулем в папке .claude/. Скрипт лежит в корне репозитория контекста и работает
+подмодулем в папке .context/. Скрипт лежит в корне репозитория контекста и работает
 только с ним: код проекта он не трогает, коммиты плана в историю проекта не попадают.
 
 Метки в CHECK_LIST.md меняет только этот скрипт. Каждая команда смены метки
@@ -11,23 +11,23 @@
 скрипт не коммитит и только сообщает о них.
 Если push отклонен, скрипт заново читает свежий план и повторяет попытку.
 
-Команды запускаются из корня репозитория проекта через обертку .claude/plan: она находит Python 3.8
+Команды запускаются из корня репозитория проекта через обертку .context/plan: она находит Python 3.8
 или новее и запускает plan.py. В cmd и PowerShell на Windows обертка называется plan.cmd.
 
-  .claude/plan status            состояние плана: свои пункты, пункты коллег, свободные
-  .claude/plan next              первый свободный пункт
-  .claude/plan claim             взять первый свободный пункт: [ ] -> [~]
-  .claude/plan claim N.M         взять пункт N.M: [ ] -> [~]
-  .claude/plan checking N.M      идет автоматическая проверка: [~] или [!] -> [>_]
-  .claude/plan review N.M        PR открыт, работа ждет инженера: [~], [!] или [>_] -> [?]
-  .claude/plan fail N.M          проверка не прошла или PR вернули: [>_] или [?] -> [!]
-  .claude/plan done N.M          PR влит или работа принята: [?] -> [v]
-  .claude/plan release N.M       вернуть свой пункт: -> [ ]
-  .claude/plan release N.M --stale   снять чужую зависшую метку (только инженер)
-  .claude/plan check             проверить формат плана и заполненность памяти, git не нужен
-  .claude/plan check ФАЙЛ        проверить только формат другого файла плана
+  .context/plan status            состояние плана: свои пункты, пункты коллег, свободные
+  .context/plan next              первый свободный пункт
+  .context/plan claim             взять первый свободный пункт: [ ] -> [~]
+  .context/plan claim N.M         взять пункт N.M: [ ] -> [~]
+  .context/plan checking N.M      идет автоматическая проверка: [~] или [!] -> [>_]
+  .context/plan review N.M        PR открыт, работа ждет инженера: [~], [!] или [>_] -> [?]
+  .context/plan fail N.M          проверка не прошла или PR вернули: [>_] или [?] -> [!]
+  .context/plan done N.M          PR влит или работа принята: [?] -> [v]
+  .context/plan release N.M       вернуть свой пункт: -> [ ]
+  .context/plan release N.M --stale   снять чужую зависшую метку (только инженер)
+  .context/plan check             проверить формат плана и заполненность памяти, git не нужен
+  .context/plan check ФАЙЛ        проверить только формат другого файла плана
 
-Ник для меток задает инженер: git -C .claude config plan.nick НИК
+Ник для меток задает инженер: git -C .context config plan.nick НИК
 Нужен только Python 3.8 или новее, без сторонних библиотек.
 """
 
@@ -83,7 +83,7 @@ TRANSITIONS = {
 NEXT_STEP = {
     "claim": "Пункт {id} твой, коллеги уже видят это в плане. Создай ветку в репозитории проекта:\n"
              "  {branch_command}\n"
-             "Запиши пункт, ветку {branch} и следующий шаг в .claude/FOCUS.md.",
+             "Запиши пункт, ветку {branch} и следующий шаг в .context/FOCUS.md.",
     "checking": "Запусти проверку: {check}. Не прошла - fail {id}. "
                 "Прошла - отправь ветку {branch}, открой PR в основную ветку проекта и выполни review {id}.",
     "review": "Пункт {id} ждет инженера. Если PR из ветки {branch} еще не открыт - открой его.\n"
@@ -91,7 +91,7 @@ NEXT_STEP = {
               "PR влит или работа принята - done {id}. "
               "PR вернули - сначала доведи текущий пункт до review, потом fail {id}.",
     "fail": "Исправь работу в ветке {branch}: git switch {branch}. Потом checking {id} или review {id}.",
-    "done": "Пункт {id} готов. Удали ветку в репозитории проекта: git branch -d {branch}. Обнови .claude/FOCUS.md.",
+    "done": "Пункт {id} готов. Удали ветку в репозитории проекта: git branch -d {branch}. Обнови .context/FOCUS.md.",
     "release": "Пункт {id} снова свободен. Если по нему был открыт PR - закрой его. "
                "Ветку {branch} в репозитории проекта удали или оставь у себя.",
 }
@@ -280,7 +280,7 @@ def load_plan_or_stop(path):
         print("План с ошибками формата:")
         for error in errors:
             print("  " + error)
-        stop("исправить план должен инженер, который его правил. Проверка: .claude/plan check")
+        stop("исправить план должен инженер, который его правил. Проверка: .context/plan check")
     return lines, items, sub_ids
 
 
@@ -346,11 +346,11 @@ def repo_root():
     """Корень репозитория контекста. plan.py должен лежать именно в нем."""
     result = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=MEMORY_DIR, **GIT_TEXT)
     if result.returncode != 0:
-        stop(f"папка {MEMORY_DIR} не в git-репозитории. Если папка .claude пустая, "
+        stop(f"папка {MEMORY_DIR} не в git-репозитории. Если папка .context пустая, "
              f"выполни в корне проекта: git submodule update --init")
     root = os.path.realpath(result.stdout.strip())
     if root != MEMORY_DIR:
-        stop("plan.py должен лежать в корне репозитория контекста (подмодуль .claude), а лежит в подпапке репозитория " + root)
+        stop("plan.py должен лежать в корне репозитория контекста (подмодуль .context), а лежит в подпапке репозитория " + root)
     return root
 
 
@@ -371,7 +371,7 @@ def get_nick(root):
     """Ник из git config plan.nick репозитория контекста."""
     nick = git(["config", "plan.nick"], root, check=False).stdout.strip()
     if nick == "":
-        stop("не задан ник. Инженер задает его один раз: git -C .claude config plan.nick НИК")
+        stop("не задан ник. Инженер задает его один раз: git -C .context config plan.nick НИК")
     if NICK_RE.match(nick) is None:
         stop("в нике можно использовать только латинские буквы, цифры, _ и -")
     return nick
@@ -381,7 +381,7 @@ def check_branch(root):
     """Репозиторий контекста на основной ветке с upstream. Возвращаем имя ветки."""
     result = git(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], root, check=False)
     if result.returncode != 0:
-        stop("не знаю основную ветку репозитория контекста. Выполни: git -C .claude remote set-head origin --auto")
+        stop("не знаю основную ветку репозитория контекста. Выполни: git -C .context remote set-head origin --auto")
     main_branch = result.stdout.strip().split("/", 1)[1]
     current = git(["rev-parse", "--abbrev-ref", "HEAD"], root).stdout.strip()
     # После clone с подмодулями репозиторий контекста стоит не на ветке (detached HEAD)
@@ -389,17 +389,17 @@ def check_branch(root):
         changed = git(["status", "--porcelain", "--untracked-files=no"], root).stdout.strip()
         if changed != "":
             stop("репозиторий контекста не на ветке (detached HEAD), и в нем есть правки. "
-                 "Сохрани их: git -C .claude stash, затем повтори команду")
+                 "Сохрани их: git -C .context stash, затем повтори команду")
         git(["switch", main_branch], root)
         print(f"Репозиторий контекста был не на ветке (так бывает после clone с подмодулями). "
               f"Переключил на ветку {main_branch}.")
         current = main_branch
     if current != main_branch:
         stop(f"репозиторий контекста должен быть на ветке {main_branch}, а сейчас на ветке {current}. "
-             f"Выполни: git -C .claude switch {main_branch}")
+             f"Выполни: git -C .context switch {main_branch}")
     upstream = git(["rev-parse", "--abbrev-ref", "@{u}"], root, check=False)
     if upstream.returncode != 0:
-        stop(f"у ветки {current} репозитория контекста нет upstream. Выполни: git -C .claude push -u origin {current}")
+        stop(f"у ветки {current} репозитория контекста нет upstream. Выполни: git -C .context push -u origin {current}")
     return main_branch
 
 
@@ -408,7 +408,7 @@ def check_clean(root):
     unpushed = git(["rev-list", "--count", "@{u}..HEAD"], root).stdout.strip()
     if unpushed != "0":
         stop(f"в репозитории контекста есть незапушенные коммиты: {unpushed}. "
-             f"Коммиты контекста делает только plan.py и сразу пушит. Посмотри их: git -C .claude log @{{u}}..HEAD")
+             f"Коммиты контекста делает только plan.py и сразу пушит. Посмотри их: git -C .context log @{{u}}..HEAD")
     changed = git(["status", "--porcelain", "--", PLAN_NAME], root).stdout.strip()
     if changed != "":
         stop(f"в {PLAN_NAME} есть незакоммиченные правки. Метки меняет только plan.py, "
@@ -419,7 +419,7 @@ def sync(root):
     """Берем свежее состояние remote. Незакоммиченные правки памяти сохраняются (--autostash)."""
     result = git(["pull", "--rebase", "--autostash"], root, check=False)
     if result.returncode != 0:
-        stop("git pull --rebase в репозитории контекста не прошел, нужен разбор вручную: git -C .claude status\n"
+        stop("git pull --rebase в репозитории контекста не прошел, нужен разбор вручную: git -C .context status\n"
              + result.stdout + result.stderr)
     # git pull завершается успешно, даже если твои правки конфликтуют с правками коллег
     unmerged = git(["-c", "core.quotePath=false", "diff", "--name-only", "--diff-filter=U"], root).stdout.split("\n")
@@ -427,7 +427,7 @@ def sync(root):
     if len(unmerged) > 0:
         stop("твои незакоммиченные правки конфликтуют с правками коллег в файлах: " + ", ".join(unmerged) + ". "
              "Нужен разбор вручную: оставь в файле нужный текст и удали строки-маркеры <<<<<<<, ======= и >>>>>>>, "
-             "затем выполни git -C .claude add ФАЙЛ и git -C .claude stash drop. После этого повтори команду")
+             "затем выполни git -C .context add ФАЙЛ и git -C .context stash drop. После этого повтори команду")
 
 
 def drop_empty(names):
@@ -519,7 +519,7 @@ def change_mark(command, item_id, stale):
         if item_id is None:
             item = first_free(items)
             if item is None:
-                stop("свободных пунктов нет: все заняты или ждут зависимостей. Посмотри: .claude/plan status")
+                stop("свободных пунктов нет: все заняты или ждут зависимостей. Посмотри: .context/plan status")
         else:
             item = find_item(items, sub_ids, item_id)
         check_allowed(command, item, items, nick, stale)
@@ -591,7 +591,7 @@ def show_status():
         else:
             print(f"Репозиторий проекта:    {project}, основная ветка {project_main}")
     if nick == "":
-        print("Твой ник:               не задан (инженер задает: git -C .claude config plan.nick НИК)")
+        print("Твой ник:               не задан (инженер задает: git -C .context config plan.nick НИК)")
     else:
         print(f"Твой ник:               {nick}")
     print()
@@ -765,7 +765,7 @@ def main():
             show_next()
         return
     if command not in TRANSITIONS:
-        stop(f"неизвестная команда {command}. Список команд: .claude/plan help")
+        stop(f"неизвестная команда {command}. Список команд: .context/plan help")
     stale = False
     if "--stale" in rest:
         if command != "release":
@@ -778,7 +778,7 @@ def main():
     if len(rest) == 1:
         item_id = rest[0]
     if item_id is None and command != "claim":
-        stop(f"укажи номер пункта: .claude/plan {command} N.M")
+        stop(f"укажи номер пункта: .context/plan {command} N.M")
     if item_id is not None and ID_RE.match(item_id) is None:
         stop(f"номер пункта должен быть вида N.M или N.all, а не {item_id}")
     change_mark(command, item_id, stale)

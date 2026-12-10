@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "echo 'Контекст сжат. Текущий .claude/FOCUS.md:' && cat \"$CLAUDE_PROJECT_DIR/.claude/FOCUS.md\""
+            "command": "echo 'Контекст сжат. Текущий .context/FOCUS.md:' && cat \"$CLAUDE_PROJECT_DIR/.context/FOCUS.md\""
           }
         ]
       }

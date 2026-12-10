@@ -10,7 +10,7 @@
 
 ## Следующий шаг
 
-- взять пункт: `.claude/plan claim`
+- взять пункт: `.context/plan claim`
 
 ## Заметки
 

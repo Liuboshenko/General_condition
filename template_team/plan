@@ -1,5 +1,5 @@
 #!/bin/sh
-# Обертка plan.py для Linux, macOS и Git Bash на Windows: .claude/plan КОМАНДА
+# Обертка plan.py для Linux, macOS и Git Bash на Windows: .context/plan КОМАНДА
 # Находит Python 3.8 или новее и запускает plan.py с теми же аргументами.
 # Заглушка python3 из магазина приложений Windows не проходит проверку версии и пропускается.
 

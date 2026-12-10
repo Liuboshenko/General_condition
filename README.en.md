@@ -12,7 +12,7 @@ The templates themselves are written in Russian.
 | | `template_team` | `template_solo` |
 |---|---|---|
 | Who works | a team, every engineer has their own agent | one author and their agent |
-| Where the memory lives | a separate context repository, attached to the project as the `.claude/` submodule | the `.claude/` folder inside the project |
+| Where the memory lives | a separate context repository, attached to the project as the `.context/` submodule | the `.context/` folder inside the project |
 | Plan | shared, an item is taken with `plan.py claim` | checklist built from acceptance criteria, with points |
 | How work reaches the project | an item branch and a PR | the author's usual way |
 | Style | `STYLE.md` - shared team style, optional | `USER_STYLE.md` - the author's style, taken from a sample of their work |
@@ -24,7 +24,7 @@ The templates themselves are written in Russian.
 
 ```
 project repository: code and docs             work happens in the branch N.M-NICK and reaches the main branch through a PR
-  .claude/  - context repository              plan, memory, plan.py. Its own remote and its own commit history
+  .context/  - context repository              plan, memory, plan.py. Its own remote and its own commit history
 ```
 
 There are two repositories so that the project history stays clean. Every plan mark change is a commit
@@ -32,7 +32,7 @@ in the context repository, and the project history keeps only the work and PR me
 is attached to the project as a submodule: the project's `git status` does not see its changes and `git add -A` does not stage it.
 
 The commands below are for bash: Linux, macOS and Git Bash on Windows. In cmd and PowerShell use `py -3` instead of `python3`
-and `.claude\plan.cmd` instead of `.claude/plan`.
+and `.context\plan.cmd` instead of `.context/plan`.
 
 ### Step 1. Once per team: create and attach the context repository
 
@@ -55,37 +55,36 @@ git push -u origin HEAD
 
 ```bash
 cd PROJECT_FOLDER
-git submodule add --name context CONTEXT_REPOSITORY_URL .claude
+git submodule add --name context CONTEXT_REPOSITORY_URL .context
 git config -f .gitmodules submodule.context.ignore all
-git add .gitmodules .claude
+git add .gitmodules .context
 git commit -m "Add team context"
 ```
 
-What to fill in, how to protect branches and what to do if the project already has a `.claude/` folder -
-[template_team/README.md](template_team/README.md), section 2.
+What to fill in and how to protect branches - [template_team/README.md](template_team/README.md), section 2.
 
 ### Step 2. Once per engineer: connect
 
 ```bash
 git clone --recurse-submodules PROJECT_REPOSITORY_URL
 cd PROJECT_FOLDER
-git -C .claude config plan.nick NICK
-cp .claude/FOCUS.example.md .claude/FOCUS.md
-.claude/plan status
+git -C .context config plan.nick NICK
+cp .context/FOCUS.example.md .context/FOCUS.md
+.context/plan status
 ```
 
-The nick comes from `.claude/MEMORY.md`, section 5. The connection works if the `status` output shows your nick in the `Твой ник` line.
+The nick comes from `.context/MEMORY.md`, section 5. The connection works if the `status` output shows your nick in the `Твой ник` line.
 
 ### Step 3. Every session: direct the agent
 
 Open the agent (Claude Code, Qwen Code) in the root of the project repository and give it this command (in Russian, like the templates):
 
-> Прочитай .claude/CLAUDE.md и работай по нему: начни с .claude/plan status, затем продолжи свой пункт
-> или возьми новый и доведи его до PR в репозиторий проекта. Если папка .claude пустая - сначала выполни
+> Прочитай .context/CLAUDE.md и работай по нему: начни с .context/plan status, затем продолжи свой пункт
+> или возьми новый и доведи его до PR в репозиторий проекта. Если папка .context пустая - сначала выполни
 > git submodule update --init.
 
-It means: read .claude/CLAUDE.md and follow it, start with `plan.py status`, continue your item or take a new one
-and bring it to a PR in the project repository, if `.claude` is empty run `git submodule update --init` first.
+It means: read .context/CLAUDE.md and follow it, start with `plan.py status`, continue your item or take a new one
+and bring it to a PR in the project repository, if `.context` is empty run `git submodule update --init` first.
 
 ### What the agent does next
 
@@ -119,8 +118,8 @@ git clone https://github.com/Liuboshenko/agents-context-sync-template.git /tmp/a
 python3 /tmp/agents-context-sync-template/install.py solo PROJECT_FOLDER
 ```
 
-The template is copied into `PROJECT_FOLDER/.claude/`. Files that already exist there are never overwritten:
-install.py prints them and exits with code 1. Next - adaptation by `.claude/README.md`, section 5.
+The template is copied into `PROJECT_FOLDER/.context/`. Files that already exist there are never overwritten:
+install.py prints them and exits with code 1. Next - adaptation by `.context/README.md`, section 5.
 
 ## What is in the repository
 

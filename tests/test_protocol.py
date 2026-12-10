@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Тест протокола: репозиторий проекта, репозиторий контекста (подмодуль .claude), два агента.
+"""Тест протокола: репозиторий проекта, репозиторий контекста (подмодуль .context), два агента.
 
 Запуск из корня репозитория: python3 tests/test_protocol.py
 Каждая проверка печатается с ответом ДА или НЕТ.
@@ -106,11 +106,11 @@ def configure(repo, nick):
 
 def ctx(clone):
     """Папка репозитория контекста внутри клона проекта."""
-    return os.path.join(clone, ".claude")
+    return os.path.join(clone, ".context")
 
 
 def make_team(tmp, name):
-    """Remote проекта и remote контекста, подмодуль .claude, два инженера: anna и boris."""
+    """Remote проекта и remote контекста, подмодуль .context, два инженера: anna и boris."""
     base = os.path.join(tmp, name)
     os.makedirs(base)
     context_remote = os.path.join(base, "context.git")
@@ -127,7 +127,7 @@ def make_team(tmp, name):
     run(["git", "update-index", "--chmod=+x", "plan"], seed_context)
     run(["git", "commit", "-q", "-m", "Team context"], seed_context)
     run(["git", "push", "-q", "-u", "origin", "master"], seed_context)
-    # Репозиторий проекта с подмодулем .claude
+    # Репозиторий проекта с подмодулем .context
     seed_project = os.path.join(base, "seed_project")
     run(["git", "clone", "-q", project_remote, seed_project], base)
     configure(seed_project, "lead")
@@ -135,9 +135,9 @@ def make_team(tmp, name):
     write(os.path.join(seed_project, "app.py"), "x = 1\n")
     run(["git", "add", "-A"], seed_project)
     run(["git", "commit", "-q", "-m", "code"], seed_project)
-    run(["git", "submodule", "add", "-q", "--name", "context", context_remote, ".claude"], seed_project)
+    run(["git", "submodule", "add", "-q", "--name", "context", context_remote, ".context"], seed_project)
     run(["git", "config", "-f", ".gitmodules", "submodule.context.ignore", "all"], seed_project)
-    run(["git", "add", ".gitmodules", ".claude"], seed_project)
+    run(["git", "add", ".gitmodules", ".context"], seed_project)
     run(["git", "commit", "-q", "-m", "Add team context"], seed_project)
     run(["git", "push", "-q", "-u", "origin", "master"], seed_project)
     team = {"base": base}
@@ -226,7 +226,7 @@ def race_hook(victim, attacker, item_id, tmp):
     text = text + f'touch "{marker}"\n'
     text = text + "unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE\n"
     text = text + f'cd "{sh_path(attacker)}" || exit 0\n'
-    text = text + f'"{sh_path(PYTHON)}" .claude/plan.py claim {item_id} > "{marker}.log" 2>&1\n'
+    text = text + f'"{sh_path(PYTHON)}" .context/plan.py claim {item_id} > "{marker}.log" 2>&1\n'
     text = text + "exit 0\n"
     code, hooks = run(["git", "rev-parse", "--git-path", "hooks"], ctx(victim))
     hooks = hooks.strip()
@@ -263,17 +263,17 @@ def test_install(tmp):
     write(os.path.join(project, ".gitignore"), "node_modules/\n")
     write(os.path.join(project, "README.md"), "# Мой проект\n")
     code, out = run([PYTHON, INSTALL, "solo", project], tmp)
-    check("solo: шаблон установлен в .claude/ проекта, код выхода 0", code == 0, out)
-    check("solo: в .claude/ есть CLAUDE.md и USER_STYLE.md",
-          os.path.exists(os.path.join(project, ".claude", "CLAUDE.md"))
-          and os.path.exists(os.path.join(project, ".claude", "USER_STYLE.md")))
+    check("solo: шаблон установлен в .context/ проекта, код выхода 0", code == 0, out)
+    check("solo: в .context/ есть CLAUDE.md и USER_STYLE.md",
+          os.path.exists(os.path.join(project, ".context", "CLAUDE.md"))
+          and os.path.exists(os.path.join(project, ".context", "USER_STYLE.md")))
     check("solo: .gitignore и README.md проекта не тронуты",
           read(os.path.join(project, ".gitignore")) == "node_modules/\n"
           and read(os.path.join(project, "README.md")) == "# Мой проект\n")
-    write(os.path.join(project, ".claude", "CLAUDE.md"), "MY RULES\n")
+    write(os.path.join(project, ".context", "CLAUDE.md"), "MY RULES\n")
     code, out = run([PYTHON, INSTALL, "solo", project], tmp)
     check("solo: повторная установка - код выхода 1 и список пропущенных", code == 1 and "пропущен" in out, out)
-    check("solo: повторная установка не перезаписала файл", read(os.path.join(project, ".claude", "CLAUDE.md")) == "MY RULES\n")
+    check("solo: повторная установка не перезаписала файл", read(os.path.join(project, ".context", "CLAUDE.md")) == "MY RULES\n")
     code, out = run([PYTHON, INSTALL, "other", project], tmp)
     check("неизвестный вариант шаблона: код выхода 1", code == 1, out)
 
@@ -373,10 +373,10 @@ def code_lines(text):
 
 
 def agent_prompt(text):
-    """Команда агенту: цитата, которая начинается словами 'Прочитай .claude/CLAUDE.md'."""
+    """Команда агенту: цитата, которая начинается словами 'Прочитай .context/CLAUDE.md'."""
     lines = text.split("\n")
     for index in range(len(lines)):
-        if lines[index].startswith("> Прочитай .claude/CLAUDE.md"):
+        if lines[index].startswith("> Прочитай .context/CLAUDE.md"):
             prompt = []
             while index < len(lines) and lines[index].startswith("> "):
                 prompt.append(lines[index])
@@ -424,7 +424,7 @@ def test_docs(tmp):
             missing.append(line)
     check("команды корневого README есть в template_team/README.md", len(missing) == 0, "\n".join(missing))
     prompt_root = agent_prompt(root)
-    old_command = "python3 " + ".claude/plan.py"
+    old_command = "python3 " + ".context/plan.py"
     old_installer = "install" + ".sh"
     found = []
     for folder, dirs, names in os.walk(REPO):
@@ -440,7 +440,7 @@ def test_docs(tmp):
                 continue
             if old_command in content or old_installer in content:
                 found.append(os.path.relpath(os.path.join(folder, name), REPO))
-    check("в документах одна команда запуска .claude/plan и нет старого установщика", len(found) == 0, ", ".join(found))
+    check("в документах одна команда запуска .context/plan и нет старого установщика", len(found) == 0, ", ".join(found))
     source = read(os.path.join(REPO, "template_team", "plan.py"))
     check("все вызовы subprocess.run в plan.py читают ответ в UTF-8",
           source.count("subprocess.run(") == source.count("**GIT_TEXT") and source.count("**GIT_TEXT") > 0)
@@ -454,9 +454,9 @@ def test_cycle(tmp):
     anna = team["anna"]
     boris = team["boris"]
     code, out = run(["git", "rev-parse", "--abbrev-ref", "HEAD"], ctx(anna))
-    check("после clone --recurse-submodules .claude не на ветке (detached HEAD)", out.strip() == "HEAD", out)
+    check("после clone --recurse-submodules .context не на ветке (detached HEAD)", out.strip() == "HEAD", out)
     code, out = plan(anna, "status")
-    check("status сам переключил .claude на ветку master", code == 0 and "Переключил на ветку master" in out, out)
+    check("status сам переключил .context на ветку master", code == 0 and "Переключил на ветку master" in out, out)
     check("status показывает репозиторий проекта и его основную ветку", "основная ветка master" in out, out)
     code, out = plan(anna, "next")
     check("next показывает первый свободный пункт 1.1", code == 0 and out.startswith("1.1 "), out)
@@ -502,7 +502,7 @@ def test_cycle(tmp):
     check("git status проекта чистый, хотя контекст ушел вперед", out.strip() == "", out)
     run(["git", "add", "-A"], anna)
     code, out = run(["git", "diff", "--cached", "--name-only"], anna)
-    check("git add -A в проекте не добавляет указатель подмодуля .claude", out.strip() == "", out)
+    check("git add -A в проекте не добавляет указатель подмодуля .context", out.strip() == "", out)
     shutil.copy(os.path.join(ctx(anna), "FOCUS.example.md"), os.path.join(ctx(anna), "FOCUS.md"))
     code, out = run(["git", "check-ignore", "-q", "FOCUS.md"], ctx(anna))
     check("FOCUS.md игнорируется в репозитории контекста", code == 0)
@@ -510,7 +510,7 @@ def test_cycle(tmp):
     run(["git", "clone", "-q", os.path.join(team["base"], "project.git"), carol], team["base"])
     empty = not os.path.exists(os.path.join(ctx(carol), "plan.py"))
     run(["git", "submodule", "update", "--init"], carol)
-    check("clone без --recurse-submodules: .claude пустая, git submodule update --init ее заполняет",
+    check("clone без --recurse-submodules: .context пустая, git submodule update --init ее заполняет",
           empty and os.path.exists(os.path.join(ctx(carol), "plan.py")))
 
 
@@ -696,7 +696,7 @@ def test_guards(tmp):
     run(["git", "switch", "-q", "master"], context)
     run(["git", "config", "--unset", "plan.nick"], context)
     code, out = plan(anna, "claim")
-    check("нет ника: claim отклонен с подсказкой", code == 1 and "git -C .claude config plan.nick" in out, out)
+    check("нет ника: claim отклонен с подсказкой", code == 1 and "git -C .context config plan.nick" in out, out)
     run(["git", "config", "plan.nick", "anna"], context)
     write(os.path.join(anna, "work.py"), "x = 2\n")
     code, out = plan(anna, "claim")
@@ -743,7 +743,7 @@ def test_hook(tmp):
     hook_env = {"CLAUDE_PROJECT_DIR": sh_path(anna)}
     shutil.copy(os.path.join(ctx(anna), "FOCUS.example.md"), os.path.join(ctx(anna), "FOCUS.md"))
     code, out = run([sh, "-c", command], tmp, hook_env)
-    check("хук выводит .claude/FOCUS.md проекта", code == 0 and "# FOCUS" in out, out)
+    check("хук выводит .context/FOCUS.md проекта", code == 0 and "# FOCUS" in out, out)
     os.remove(os.path.join(ctx(anna), "FOCUS.md"))
     code, out = run([sh, "-c", command], tmp, hook_env)
     check("без FOCUS.md хук подсказывает, как его создать", code == 0 and "FOCUS.example.md" in out, out)
