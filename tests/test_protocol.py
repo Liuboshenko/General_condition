@@ -374,9 +374,19 @@ def code_lines(text):
 
 def agent_prompt(text):
     """Команда агенту: цитата, которая начинается словами 'Прочитай .context/AGENTS.md'."""
+    return quote_block(text, "> Прочитай .context/AGENTS.md")
+
+
+def project_line(text):
+    """Строка для AGENTS.md корня проекта: цитата, которая начинается словами 'Работа в этом проекте'."""
+    return quote_block(text, "> Работа в этом проекте")
+
+
+def quote_block(text, start):
+    """Цитата: строки подряд с '> ', первая из них начинается с start. Нет такой цитаты - пустая строка."""
     lines = text.split("\n")
     for index in range(len(lines)):
-        if lines[index].startswith("> Прочитай .context/AGENTS.md"):
+        if lines[index].startswith(start):
             prompt = []
             while index < len(lines) and lines[index].startswith("> "):
                 prompt.append(lines[index])
@@ -424,8 +434,18 @@ def test_docs(tmp):
             missing.append(line)
     check("команды корневого README есть в template_team/README.md", len(missing) == 0, "\n".join(missing))
     prompt_root = agent_prompt(root)
-    old_command = "python3 " + ".context/plan.py"
-    old_installer = "install" + ".sh"
+    # Старые имена собраны из частей, чтобы этот файл сам не попал в список найденных
+    old_folder = "." + "claude/"
+    old_names = [
+        "python3 " + ".context/plan.py",
+        "install" + ".sh",
+        old_folder + "plan",
+        old_folder + "CLAUDE.md",
+        old_folder + "FOCUS",
+        old_folder + "MEMORY",
+        "-C ." + "claude",
+        "template_team/" + "settings.json",
+    ]
     found = []
     for folder, dirs, names in os.walk(REPO):
         for skip in [".git", "__pycache__"]:
@@ -438,14 +458,24 @@ def test_docs(tmp):
                 content = read(os.path.join(folder, name))
             except UnicodeDecodeError:
                 continue
-            if old_command in content or old_installer in content:
-                found.append(os.path.relpath(os.path.join(folder, name), REPO))
-    check("в документах одна команда запуска .context/plan и нет старого установщика", len(found) == 0, ", ".join(found))
+            for old in old_names:
+                if old in content:
+                    found.append(os.path.relpath(os.path.join(folder, name), REPO) + ": " + old)
+    check("в документах одна команда запуска .context/plan, нет старой папки .claude/ контекста и старого установщика",
+          len(found) == 0, ", ".join(found))
     source = read(os.path.join(REPO, "template_team", "plan.py"))
     check("все вызовы subprocess.run в plan.py читают ответ в UTF-8",
           source.count("subprocess.run(") == source.count("**GIT_TEXT") and source.count("**GIT_TEXT") > 0)
     check("команда агенту в корневом README и в template_team/README.md одинаковая",
           prompt_root != "" and prompt_root == agent_prompt(team_readme), prompt_root + "\n---\n" + agent_prompt(team_readme))
+    line_root = project_line(root)
+    line_team = project_line(team_readme)
+    check("строка для AGENTS.md корня проекта одинаковая в корневом README и в template_team/README.md и ведет в .context/AGENTS.md",
+          line_root != "" and line_root == line_team and ".context/AGENTS.md" in line_root, line_root + "\n---\n" + line_team)
+    check("в template_team нет файлов, привязанных к одному агенту, кроме образца хука Claude Code",
+          not os.path.exists(os.path.join(REPO, "template_team", "CLAUDE.md"))
+          and not os.path.exists(os.path.join(REPO, "template_team", "settings.json"))
+          and os.path.exists(os.path.join(REPO, "template_team", "AGENTS.md")))
 
 
 def test_cycle(tmp):

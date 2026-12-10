@@ -1,6 +1,7 @@
 # agents-context-sync-template
 
-Project memory templates for AI coding agents: Claude Code, Qwen Code and other agents that read instructions from files.
+Project memory templates for AI coding agents. The agent rules live in `AGENTS.md`, a file that Claude Code, Qwen Code,
+Cursor, Codex and other agents read on their own. So engineers of one team can work in different agents under the same rules.
 An agent does not remember past sessions. Project memory is a set of Markdown files: the agent reads them at the start
 of a session and after context compaction, so it keeps the goal, the decisions and the current step.
 
@@ -13,6 +14,7 @@ The templates themselves are written in Russian.
 |---|---|---|
 | Who works | a team, every engineer has their own agent | one author and their agent |
 | Where the memory lives | a separate context repository, attached to the project as the `.context/` submodule | the `.context/` folder inside the project |
+| How the agent finds the rules | a line in the project root `AGENTS.md` points to `.context/AGENTS.md` | the same way |
 | Plan | shared, an item is taken with `plan.py claim` | checklist built from acceptance criteria, with points |
 | How work reaches the project | an item branch and a PR | the author's usual way |
 | Style | `STYLE.md` - shared team style, optional | `USER_STYLE.md` - the author's style, taken from a sample of their work |
@@ -24,7 +26,8 @@ The templates themselves are written in Russian.
 
 ```
 project repository: code and docs             work happens in the branch N.M-NICK and reaches the main branch through a PR
-  .context/  - context repository              plan, memory, plan.py. Its own remote and its own commit history
+  AGENTS.md - a line for the agent            the agent finds the rules in .context/AGENTS.md through it
+  .context/ - context repository              plan, memory, plan.py. Its own remote and its own commit history
 ```
 
 There are two repositories so that the project history stays clean. Every plan mark change is a commit
@@ -51,13 +54,27 @@ git commit -m "Team context"
 git push -u origin HEAD
 ```
 
-3. Attach the context repository to the project and deliver the commit to the project's main branch (push or PR):
+3. Attach the context repository to the project:
 
 ```bash
 cd PROJECT_FOLDER
 git submodule add --name context CONTEXT_REPOSITORY_URL .context
 git config -f .gitmodules submodule.context.ignore all
-git add .gitmodules .context
+```
+
+4. Add the line below to `AGENTS.md` in the project root (create the file if there is none). Through it the agent finds
+   the team rules on its own. If the project root has a `CLAUDE.md`, add the line there too: with it Claude Code does not read `AGENTS.md`.
+   The line is in Russian, like the templates. It means: work in this project follows the shared team plan, the agent rules
+   are in `.context/AGENTS.md`, read it at the start of every session and follow it, if `.context` is empty run
+   `git submodule update --init` first.
+
+> Работа в этом проекте идет по общему плану команды. Правила агента - в `.context/AGENTS.md`:
+> прочитай его в начале каждой сессии и работай по нему. Если папка `.context` пустая - сначала выполни `git submodule update --init`.
+
+5. Commit and deliver the commit to the project's main branch (push or PR):
+
+```bash
+git add .gitmodules .context AGENTS.md
 git commit -m "Add team context"
 ```
 
@@ -78,7 +95,9 @@ If you work in Claude Code, install the FOCUS.md hook once: [template_team/READM
 
 ### Step 3. Every session: direct the agent
 
-Open the agent (Claude Code, Qwen Code) in the root of the project repository and give it this command (in Russian, like the templates):
+Open the agent in the root of the project repository. The agent reads the line in the project `AGENTS.md` and starts
+working by `.context/AGENTS.md` on its own. If the agent does not read `AGENTS.md` or did not start with `.context/plan status`,
+give it this command (in Russian, like the templates):
 
 > Прочитай .context/AGENTS.md и работай по нему: начни с .context/plan status, затем продолжи свой пункт
 > или возьми новый и доведи его до PR в репозиторий проекта. Если папка .context пустая - сначала выполни
@@ -120,7 +139,8 @@ python3 /tmp/agents-context-sync-template/install.py solo PROJECT_FOLDER
 ```
 
 The template is copied into `PROJECT_FOLDER/.context/`. Files that already exist there are never overwritten:
-install.py prints them and exits with code 1. Next - adaptation by `.context/README.md`, section 5.
+install.py prints them and exits with code 1. Next - the line for the agent in the project root `AGENTS.md`
+and adaptation: `.context/README.md`, section 5.
 
 ## What is in the repository
 
