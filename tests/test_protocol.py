@@ -16,6 +16,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from datetime import datetime, timedelta, timezone
 
 # Вывод теста - UTF-8 на любой системе
 for stream in [sys.stdout, sys.stderr]:
@@ -248,7 +249,7 @@ def test_install(tmp):
     code, out = run([PYTHON, INSTALL, "team", context], tmp)
     check("team: шаблон установлен в корень пустого клона репозитория контекста", code == 0, out)
     names = ["AGENTS.md", "CHECK_LIST.md", "MEMORY.md", "STATUS.md", "FOCUS.example.md", "STYLE.md",
-             "README.md", "PROTOCOL_EXAMPLES.md", "plan.py", "plan", "plan.cmd", "claude-settings.example.json",
+             "README.md", "PROTOCOL_EXAMPLES.md", "plan.py", "plan", "plan.cmd", "claude-settings.example.json", "plan.ini",
              ".gitignore", ".gitattributes"]
     missing = []
     for name in names:
@@ -472,6 +473,9 @@ def test_docs(tmp):
     line_team = project_line(team_readme)
     check("строка для AGENTS.md корня проекта одинаковая в корневом README и в template_team/README.md и ведет в .context/AGENTS.md",
           line_root != "" and line_root == line_team and ".context/AGENTS.md" in line_root, line_root + "\n---\n" + line_team)
+    rules = read(os.path.join(REPO, "template_team", "AGENTS.md"))
+    check("в AGENTS.md нет команды tail: свежие записи журнала печатает status, tail нет в cmd и PowerShell",
+          "tail " not in rules)
     check("в template_team нет файлов, привязанных к одному агенту, кроме образца хука Claude Code",
           not os.path.exists(os.path.join(REPO, "template_team", "CLAUDE.md"))
           and not os.path.exists(os.path.join(REPO, "template_team", "settings.json"))
@@ -512,12 +516,16 @@ def test_cycle(tmp):
     run(["git", "push", "-q", "-u", "origin", "1.1-anna"], anna)
     code, out = plan(anna, "review", "1.1")
     check("review: в remote контекста [?] 1.1", code == 0 and remote_line(anna, "1.1").startswith("- [?] 1.1"), out)
+    code, out = plan(anna, "done", "1.1")
+    check("PR еще не влит: done отклонен, в remote осталась [?] 1.1",
+          code == 1 and "не влита" in out and "--accepted" in out and remote_line(anna, "1.1").startswith("- [?] 1.1"), out)
     # Ревьюер вливает PR: merge ветки пункта в основную ветку проекта
     run(["git", "fetch", "-q", "origin"], boris)
     run(["git", "merge", "-q", "--no-ff", "origin/1.1-anna", "-m", "Merge PR 1.1"], boris)
     run(["git", "push", "-q"], boris)
     code, out = plan(anna, "done", "1.1")
-    check("PR влит: done ставит [v] 1.1", code == 0 and remote_line(anna, "1.1").startswith("- [v] 1.1"), out)
+    check("PR влит: done проверил слияние и ставит [v] 1.1",
+          code == 0 and "ветка 1.1-anna влита в master" in out and remote_line(anna, "1.1").startswith("- [v] 1.1"), out)
     subjects = project_subjects(anna)
     plan_commits = []
     for subject in subjects:
@@ -573,8 +581,20 @@ def test_rules(tmp):
     check("done из [>_] отклонен", code == 0 and code2 == 1 and "только с метками [?]" in out2, out + out2)
     code, out = plan(anna, "review", "3.all")
     code2, out2 = plan(anna, "done", "3.all")
-    check("review, затем done: в remote [v] 3.all",
-          code == 0 and code2 == 0 and remote_line(anna, "3.all").startswith("- [v] 3.all"), out + out2)
+    check("review, затем done без ветки и PR: отклонен, в remote осталась [?] 3.all",
+          code == 0 and code2 == 1 and "ветки 3.all-anna нет" in out2
+          and remote_line(anna, "3.all").startswith("- [?] 3.all"), out + out2)
+    # Ветка пункта есть, но своих коммитов в ней нет: она совпадает с основной веткой
+    run(["git", "fetch", "-q", "origin"], anna)
+    run(["git", "branch", "-q", "3.all-anna", "origin/master"], anna)
+    code, out = plan(anna, "done", "3.all")
+    check("ветка без своих коммитов: done отклонен", code == 1 and "как обычный коммит" in out, out)
+    code, out = plan(anna, "review", "2.1", "--accepted")
+    check("--accepted с другой командой отклонен", code == 1 and "только с командой done" in out, out)
+    code, out = plan(anna, "done", "3.all", "--accepted")
+    files, message = last_context_commit(anna)
+    check("done --accepted: в remote [v] 3.all, флаг виден в сообщении коммита",
+          code == 0 and remote_line(anna, "3.all").startswith("- [v] 3.all") and "--accepted" in message, out + message)
     code, out = plan(anna, "release", "2.1")
     check("release пункта на ревью: в remote снова [ ] 2.1 без ника",
           code == 0 and remote_line(anna, "2.1") == "- [ ] 2.1 Список (проверка: test -f list.txt)", out)
@@ -682,18 +702,33 @@ def test_stale(tmp):
     check("boris не может снять метку anna без --stale", code == 1 and "принадлежит anna" in out, out)
     code, out = plan(boris, "release", "2.2", "--stale")
     check("--stale отклонен: метка свежая", code == 1 and "не менялась 0 ч" in out, out)
+    # Метка не менялась 9 часов: по умолчанию (24 ч) она не зависла
     run(["git", "pull", "-q", "--rebase"], ctx(boris))
     path = os.path.join(ctx(boris), "CHECK_LIST.md")
-    text = re.sub(r"(2\.2 .* - anna, )\d{4}-\d{2}-\d{2} \d{2}:\d{2}( UTC)", r"\g<1>2026-01-01 00:00\g<2>", read(path))
+    nine_hours_ago = (datetime.now(timezone.utc) - timedelta(hours=9)).strftime("%Y-%m-%d %H:%M")
+    text = re.sub(r"(2\.2 .* - anna, )\d{4}-\d{2}-\d{2} \d{2}:\d{2}( UTC)", r"\g<1>" + nine_hours_ago + r"\g<2>", read(path))
     write(path, text)
     run(["git", "commit", "-q", "-am", "test: состарить метку"], ctx(boris))
     run(["git", "push", "-q"], ctx(boris))
     code, out = plan(boris, "status")
-    check("status показывает зависшую метку 2.2", code == 0 and "ЗАВИСЛА" in out, out)
+    check("метка 9 ч при пороге 24 ч из plan.ini: не зависла", code == 0 and "ЗАВИСЛА" not in out and "порог зависшей метки 24 ч" in out, out)
+    code, out = plan(boris, "release", "2.2", "--stale")
+    check("--stale при пороге 24 ч отклонен", code == 1 and "не менялась 9 ч" in out, out)
+    # Команда снижает порог до 8 часов в общем plan.ini
+    config = os.path.join(ctx(boris), "plan.ini")
+    write(config, read(config).replace("stale_hours = 24", "stale_hours = 8"))
+    run(["git", "commit", "-q", "-am", "plan: stale_hours 8"], ctx(boris))
+    run(["git", "push", "-q"], ctx(boris))
+    code, out = plan(anna, "status")
+    check("порог 8 ч из plan.ini дошел до коллеги: status anna показывает зависшую метку 2.2",
+          code == 0 and "ЗАВИСЛА" in out and "порог зависшей метки 8 ч" in out, out)
     code, out = plan(boris, "release", "2.2", "--stale")
     check("release --stale снял зависшую метку", code == 0 and remote_line(boris, "2.2").startswith("- [ ] 2.2"), out)
     files, message = last_context_commit(boris)
     check("в сообщении коммита видно, чья метка снята", "снята зависшая метка anna" in message, message)
+    write(config, read(config).replace("stale_hours = 8", "stale_hours = восемь"))
+    code, out = run([PYTHON, os.path.join(ctx(boris), "plan.py"), "check"], boris)
+    check("plan.ini с неверным порогом: check отклонен с подсказкой", code == 1 and "целым числом часов" in out, out)
 
 
 def test_guards(tmp):
@@ -751,6 +786,11 @@ def test_journal(tmp):
     text = read(os.path.join(ctx(boris), "STATUS.md"))
     check("pull --rebase без конфликта, обе записи на месте",
           code == 0 and "запись anna" in text and "запись boris" in text, out)
+    run(["git", "push", "-q"], ctx(boris))
+    code, out = plan(anna, "status")
+    journal = out.split("Последние записи журнала")[-1]
+    check("status печатает последние записи журнала: обе свежие записи видны",
+          code == 0 and "запись anna" in journal and "запись boris" in journal, out)
 
 
 def test_hook(tmp):

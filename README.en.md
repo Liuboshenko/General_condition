@@ -5,7 +5,7 @@ Cursor, Codex and other agents read on their own. So engineers of one team can w
 An agent does not remember past sessions. Project memory is a set of Markdown files: the agent reads them at the start
 of a session and after context compaction, so it keeps the goal, the decisions and the current step.
 
-Version 0.2.0, history - [CHANGELOG.md](CHANGELOG.md). Russian original: [README.md](README.md).
+Version 0.3.0 in progress: the template files are already incompatible with 0.2.0. History and migration - [CHANGELOG.md](CHANGELOG.md). Russian original: [README.md](README.md).
 The templates themselves are written in Russian.
 
 ## Which template to choose
@@ -95,7 +95,7 @@ If you work in Claude Code, install the FOCUS.md hook once: [template_team/READM
 
 ### Step 3. Every session: direct the agent
 
-Open the agent in the root of the project repository. The agent reads the line in the project `AGENTS.md` and starts
+Open the agent in the root of the project repository: all paths in the agent rules start there. The agent reads the line in the project `AGENTS.md` and starts
 working by `.context/AGENTS.md` on its own. If the agent does not read `AGENTS.md` or did not start with `.context/plan status`,
 give it this command (in Russian, like the templates):
 
@@ -110,15 +110,15 @@ and bring it to a PR in the project repository, if `.context` is empty run `git 
 
 | Step | What the agent does | Where | What teammates see |
 |---|---|---|---|
-| 1 | `plan.py status`: gets the fresh plan, sees its items, teammates' items and free items | context | - |
-| 2 | reads the memory: `FOCUS.md`, `CHECK_LIST.md`, `MEMORY.md`, `STYLE.md`, recent lines of `STATUS.md` | context | - |
+| 1 | `plan.py status`: gets the fresh plan, sees its items, teammates' items, free items and recent journal entries | context | - |
+| 2 | reads the memory: `FOCUS.md`, `CHECK_LIST.md`, `MEMORY.md`, `STYLE.md` | context | - |
 | 3 | `plan.py claim`: sets `[~]` with its nick, commits and pushes right away | context | the item is taken, nobody else will take it |
 | 4 | creates the branch `N.M-NICK` from the fresh main branch of the project | project | - |
 | 5 | does the work and commits to that branch | project | - |
 | 6 | `plan.py checking N.M` and runs the check written in the item | context and project | `[>_]`: check is running |
 | 7 | pushes the branch, opens a PR to the main branch (or an engineer opens it if there is no `gh`), `plan.py review N.M` | project and context | `[?]`: PR is under review |
 | 8 | does not wait for the review and takes the next item: step 3 again | context | - |
-| 9 | the PR is merged: `plan.py done N.M` | context | `[v]`: done, dependent items can be taken |
+| 9 | the PR is merged: `plan.py done N.M`, the script checks the merge of the branch itself | context | `[v]`: done, dependent items can be taken |
 
 Why teammates' work does not overlap:
 - An item is taken only when the push of its mark succeeded. If two agents take an item at the same moment, one push is rejected.
@@ -149,7 +149,8 @@ agents-context-sync-template/
   README.md, README.en.md       - overview in Russian and this translation
   CHANGELOG.md                  - versions and how to migrate between them
   LICENSE                       - MIT
-  todo.md                       - improvement plan for version 0.2.0 and what was done
+  todo.md                       - plan for version 0.3.0, what was done, review of the feedback
+  FEEDBACK.md, FEEDBACK_2.md    - team lead feedback: review of 0.2.0 and of stage A of 0.3.0
   install.py                    - installs a template
   template_team/                - team template: the content of the context repository
   template_solo/                - solo template

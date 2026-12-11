@@ -21,18 +21,22 @@
   .context/plan checking N.M      идет автоматическая проверка: [~] или [!] -> [>_]
   .context/plan review N.M        PR открыт, работа ждет инженера: [~], [!] или [>_] -> [?]
   .context/plan fail N.M          проверка не прошла или PR вернули: [>_] или [?] -> [!]
-  .context/plan done N.M          PR влит или работа принята: [?] -> [v]
+  .context/plan done N.M          PR влит, plan.py проверяет слияние ветки N.M-НИК: [?] -> [v]
+  .context/plan done N.M --accepted   работа принята без PR, слияние не проверяется (только инженер)
   .context/plan release N.M       вернуть свой пункт: -> [ ]
   .context/plan release N.M --stale   снять чужую зависшую метку (только инженер)
-  .context/plan check             проверить формат плана и заполненность памяти, git не нужен
+  .context/plan check             проверить формат плана, заполненность памяти и plan.ini, git не нужен
   .context/plan check ФАЙЛ        проверить только формат другого файла плана
 
 Ник для меток задает инженер: git -C .context config plan.nick НИК
+Общие настройки команды - plan.ini в корне репозитория контекста: порог зависшей метки stale_hours.
 Нужен только Python 3.8 или новее, без сторонних библиотек.
 """
 
+import configparser
 import os
 import re
+import shutil
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -45,8 +49,14 @@ for stream in [sys.stdout, sys.stderr]:
 # Ответы git читаем как UTF-8 на любой системе
 GIT_TEXT = {"capture_output": True, "text": True, "encoding": "utf-8", "errors": "replace"}
 
-# Через сколько часов без смены метки пункт считается зависшим
-STALE_HOURS = 24
+# Через сколько часов без смены метки пункт считается зависшим, если в plan.ini порог не задан
+DEFAULT_STALE_HOURS = 24
+
+# Общие настройки команды в корне репозитория контекста
+CONFIG_NAME = "plan.ini"
+
+# Сколько последних записей журнала STATUS.md печатает status
+JOURNAL_ENTRIES = 5
 
 # Сколько раз пробуем, если push отклонен
 MAX_ATTEMPTS = 5
@@ -88,7 +98,7 @@ NEXT_STEP = {
                 "Прошла - отправь ветку {branch}, открой PR в основную ветку проекта и выполни review {id}.",
     "review": "Пункт {id} ждет инженера. Если PR из ветки {branch} еще не открыт - открой его.\n"
               "Ждать не нужно: возьми следующий пункт командой claim.\n"
-              "PR влит или работа принята - done {id}. "
+              "PR влит - done {id}: plan.py проверит слияние ветки {branch}. "
               "PR вернули - сначала доведи текущий пункт до review, потом fail {id}.",
     "fail": "Исправь работу в ветке {branch}: git switch {branch}. Потом checking {id} или review {id}.",
     "done": "Пункт {id} готов. Удали ветку в репозитории проекта: git branch -d {branch}. Обнови .context/FOCUS.md.",
@@ -145,6 +155,43 @@ def marks_text(marks):
     for mark in marks:
         parts.append("[" + mark + "]")
     return ", ".join(parts)
+
+
+def stale_hours():
+    """Порог зависшей метки в часах: plan.ini, секция [plan], ключ stale_hours. Нет файла или ключа - 24."""
+    path = os.path.join(MEMORY_DIR, CONFIG_NAME)
+    if not os.path.exists(path):
+        return DEFAULT_STALE_HOURS
+    config = configparser.ConfigParser()
+    try:
+        config.read(path, encoding="utf-8")
+    except configparser.Error as error:
+        stop(f"{CONFIG_NAME} не читается: {error}")
+    value = config.get("plan", "stale_hours", fallback="").strip()
+    if value == "":
+        return DEFAULT_STALE_HOURS
+    if not value.isdigit() or int(value) < 1:
+        stop(f"в {CONFIG_NAME} stale_hours должен быть целым числом часов от 1, а сейчас: {value}")
+    return int(value)
+
+
+def journal_tail(count):
+    """Последние count записей журнала STATUS.md: строки '- ' после заголовка '## Журнал'."""
+    path = os.path.join(MEMORY_DIR, "STATUS.md")
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as handle:
+        lines = handle.read().split("\n")
+    # Если заголовка нет, журналом считаем весь файл
+    start = 0
+    for index in range(len(lines)):
+        if lines[index].strip() == "## Журнал":
+            start = index + 1
+    entries = []
+    for line in lines[start:]:
+        if line.startswith("- "):
+            entries.append(line)
+    return entries[-count:]
 
 
 # --- Разбор плана ---
@@ -469,6 +516,63 @@ def undo_commit(root):
     git(["checkout", "HEAD", "--", PLAN_NAME], root)
 
 
+# --- Проверка слияния перед done ---
+
+def pr_states(project, branch):
+    """Состояния PR из ветки branch по данным gh: MERGED, OPEN, CLOSED. Пустой список - gh нет или он не ответил."""
+    if shutil.which("gh") is None:
+        return []
+    env = dict(os.environ)
+    env["GH_PROMPT_DISABLED"] = "1"
+    try:
+        result = subprocess.run(["gh", "pr", "list", "--head", branch, "--state", "all", "--json", "state",
+                                 "--jq", ".[].state"], cwd=project, env=env, timeout=60, **GIT_TEXT)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if result.returncode != 0:
+        return []
+    return drop_empty(result.stdout.split("\n"))
+
+
+def check_merged(project, project_main, item_id, branch):
+    """done - только после слияния ветки пункта в основную ветку проекта. Сначала спрашиваем gh, затем git."""
+    accepted = f"Если работу приняли без PR, инженер выполняет: .context/plan done {item_id} --accepted"
+    if project == "":
+        stop("контекст не подключен подмодулем к репозиторию проекта, слияние ветки не проверить. " + accepted)
+    states = pr_states(project, branch)
+    if "MERGED" in states:
+        print(f"Проверка слияния: PR из ветки {branch} влит (по данным gh).")
+        return
+    if len(states) > 0:
+        stop(f"PR из ветки {branch} не влит, состояние PR: {', '.join(states)}. done - только после слияния PR. " + accepted)
+    # gh нет или он не знает этот репозиторий: проверяем через git
+    if project_main == "":
+        stop("не знаю основную ветку репозитория проекта, слияние ветки не проверить. "
+             "Выполни в корне проекта: git remote set-head origin --auto")
+    fetch = git(["fetch", "-q", "origin", project_main], project, check=False)
+    if fetch.returncode != 0:
+        stop(f"не удалось получить ветку {project_main} проекта из remote:\n" + fetch.stdout + fetch.stderr)
+    main_tip = git(["rev-parse", "FETCH_HEAD"], project).stdout.strip()
+    # Ветка пункта: сначала своя локальная, затем из remote
+    tip = git(["rev-parse", "-q", "--verify", "refs/heads/" + branch], project, check=False).stdout.strip()
+    if tip == "":
+        remote = git(["fetch", "-q", "origin", branch], project, check=False)
+        if remote.returncode == 0:
+            tip = git(["rev-parse", "FETCH_HEAD"], project).stdout.strip()
+    if tip == "":
+        stop(f"ветки {branch} нет ни в репозитории проекта, ни в remote: не видно, что работа влита. " + accepted)
+    merged = git(["merge-base", "--is-ancestor", tip, main_tip], project, check=False)
+    if merged.returncode != 0:
+        stop(f"ветка {branch} не влита в {project_main}. done - только после слияния PR. "
+             f"Если PR влит через squash или rebase, git этого не видит: проверь PR. " + accepted)
+    # Последний коммит ветки должен попасть в основную ветку через merge PR, а не лежать в ней обычным коммитом
+    first_parent = git(["rev-list", "--first-parent", main_tip], project).stdout.split("\n")
+    if tip in first_parent:
+        stop(f"последний коммит ветки {branch} лежит в {project_main} как обычный коммит, а не через merge PR: "
+             f"в ветке нет своих коммитов или ее влили без merge-коммита. " + accepted)
+    print(f"Проверка слияния: ветка {branch} влита в {project_main} (по данным git).")
+
+
 # --- Команды ---
 
 def check_allowed(command, item, items, nick, stale):
@@ -492,9 +596,10 @@ def check_allowed(command, item, items, nick, stale):
         if item["nick"] == nick:
             stop("это твоя метка, снимай ее без --stale")
         age = hours_since(item["when"])
-        if age < STALE_HOURS:
+        threshold = stale_hours()
+        if age < threshold:
             stop(f"метка пункта {item_id} не менялась {age} ч. "
-                 f"Снять чужую метку можно, только если она не менялась {STALE_HOURS} ч или дольше")
+                 f"Снять чужую метку можно, только если она не менялась {threshold} ч или дольше ({CONFIG_NAME})")
         return
     # В работе у одного ника не больше одного пункта
     if new_mark in IN_WORK_MARKS:
@@ -504,7 +609,7 @@ def check_allowed(command, item, items, nick, stale):
                      f"Сначала доведи {other['id']} до review (PR открыт) или верни его: release {other['id']}")
 
 
-def change_mark(command, item_id, stale):
+def change_mark(command, item_id, stale, accepted):
     """Меняем метку пункта: свежий план, проверка правил, коммит, push, повтор при отказе."""
     root = repo_root()
     nick = get_nick(root)
@@ -512,6 +617,7 @@ def change_mark(command, item_id, stale):
     check_clean(root)
     new_mark = TRANSITIONS[command][1]
     project, project_main = project_info(root)
+    merge_checked = False
     attempt = 1
     while attempt <= MAX_ATTEMPTS:
         sync(root)
@@ -523,6 +629,10 @@ def change_mark(command, item_id, stale):
         else:
             item = find_item(items, sub_ids, item_id)
         check_allowed(command, item, items, nick, stale)
+        # done ставит [v] только после слияния ветки пункта. Проверяем один раз, повтор push ее не меняет
+        if command == "done" and not accepted and not merge_checked:
+            check_merged(project, project_main, item["id"], item["id"] + "-" + nick)
+            merge_checked = True
         when = now_utc().strftime(TIME_FORMAT)
         lines[item["line"] - 1] = render(item, new_mark, nick, when)
         write_plan(PLAN_FILE, lines)
@@ -535,6 +645,8 @@ def change_mark(command, item_id, stale):
         message = f"plan: {item['id']} [{new_mark}] {nick} - {item['title']}"
         if stale:
             message = message + f" (снята зависшая метка {item['nick']})"
+        if accepted:
+            message = message + " (--accepted: принято без проверки слияния)"
         if len(others) > 0:
             message = message + " (+ память: " + ", ".join(others) + ")"
         # Текст коммита с кириллицей - через stdin: аргументы командной строки зависят от кодировки системы
@@ -636,19 +748,20 @@ def show_status():
     if len(mine_review) == 0:
         print("  на ревью:   нет")
     else:
-        print("  на ревью:   " + ", ".join(mine_review) + " - когда PR влит или работа принята: done N.M")
+        print("  на ревью:   " + ", ".join(mine_review) + " - когда PR влит: done N.M, plan.py проверит слияние")
     print()
 
     # Все пункты с владельцем и зависшие метки
-    print("Пункты с владельцем:")
+    threshold = stale_hours()
+    print(f"Пункты с владельцем (порог зависшей метки {threshold} ч, {CONFIG_NAME}):")
     found = False
     for item in items:
         if item["mark"] in OWNED_MARKS:
             found = True
             age = hours_since(item["when"])
             note = ""
-            if age >= STALE_HOURS:
-                note = f"   ЗАВИСЛА: метка не менялась {STALE_HOURS} ч или дольше"
+            if age >= threshold:
+                note = f"   ЗАВИСЛА: метка не менялась {threshold} ч или дольше"
             print(f"  {item['id']:<7} [{item['mark']}]{'':<3}{item['nick']:<12} {age} ч назад{note}")
     if not found:
         print("  нет")
@@ -672,6 +785,15 @@ def show_status():
         print("Ждут зависимостей:   нет")
     else:
         print("Ждут зависимостей:   " + ", ".join(waiting))
+    print()
+
+    # Свежие события команды: последние записи журнала
+    entries = journal_tail(JOURNAL_ENTRIES)
+    print(f"Последние записи журнала STATUS.md ({len(entries)} из последних {JOURNAL_ENTRIES}):")
+    if len(entries) == 0:
+        print("  нет")
+    for entry in entries:
+        print("  " + entry)
 
 
 def show_next():
@@ -717,6 +839,7 @@ def setup_report():
         print("  настройка закончена:      ДА")
     else:
         print("  настройка закончена:      НЕТ")
+    print(f"Порог зависшей метки:       {stale_hours()} ч ({CONFIG_NAME})")
 
 
 def run_check(path, setup):
@@ -772,6 +895,12 @@ def main():
             stop("--stale работает только с командой release")
         stale = True
         rest.remove("--stale")
+    accepted = False
+    if "--accepted" in rest:
+        if command != "done":
+            stop("--accepted работает только с командой done")
+        accepted = True
+        rest.remove("--accepted")
     if len(rest) > 1:
         stop("лишние аргументы: " + " ".join(rest))
     item_id = None
@@ -781,7 +910,7 @@ def main():
         stop(f"укажи номер пункта: .context/plan {command} N.M")
     if item_id is not None and ID_RE.match(item_id) is None:
         stop(f"номер пункта должен быть вида N.M или N.all, а не {item_id}")
-    change_mark(command, item_id, stale)
+    change_mark(command, item_id, stale, accepted)
 
 
 if __name__ == "__main__":

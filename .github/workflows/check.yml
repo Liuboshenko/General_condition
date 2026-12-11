@@ -12,7 +12,17 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      # Репозиторий в формате SHA-256. actions/checkout@v4 создает пустой репозиторий SHA-1 и не находит коммит
+      # по 64-значному хешу: "couldn't find remote ref" (FEEDBACK_2.md, раздел 1). Поэтому код забираем git напрямую.
+      # Репозиторий публичный, токен не нужен.
+      - name: Получить код (репозиторий SHA-256)
+        shell: bash
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git fetch -q --no-tags --depth=1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+          git log -1 --format="Коммит: %H %s"
 
       - uses: actions/setup-python@v5
         with:
