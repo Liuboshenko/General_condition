@@ -16,6 +16,8 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
+import traceback
 from datetime import datetime, timedelta, timezone
 
 # Вывод теста - UTF-8 на любой системе
@@ -238,6 +240,52 @@ def race_hook(victim, attacker, item_id, tmp):
     os.chmod(hook, os.stat(hook).st_mode | stat.S_IEXEC)
 
 
+def lock_file(clone):
+    """Путь файла блокировки plan.py в папке git репозитория контекста клона."""
+    code, path = run(["git", "rev-parse", "--git-path", "plan.lock"], ctx(clone))
+    path = path.strip()
+    if not os.path.isabs(path):
+        path = os.path.join(ctx(clone), path)
+    return path
+
+
+def git_hooks(clone):
+    """Папка хуков git репозитория контекста клона."""
+    code, hooks = run(["git", "rev-parse", "--git-path", "hooks"], ctx(clone))
+    hooks = hooks.strip()
+    if not os.path.isabs(hooks):
+        hooks = os.path.join(ctx(clone), hooks)
+    return hooks
+
+
+# Запускает change_mark из plan.py и останавливается перед записью плана, пока не появится файл resume.
+# Так второй plan.py в том же клоне гарантированно стартует посреди работы первого (проверка ревьюера, same_clone_race)
+RACE_RUNNER = """import importlib.util
+import pathlib
+import sys
+import time
+
+plan_path = pathlib.Path(sys.argv[1])
+marker = pathlib.Path(sys.argv[2])
+resume = pathlib.Path(sys.argv[3])
+spec = importlib.util.spec_from_file_location("plan", plan_path)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+original = module.write_plan
+
+
+def paused_write(path, lines):
+    marker.touch()
+    while not resume.exists():
+        time.sleep(0.02)
+    original(path, lines)
+
+
+module.write_plan = paused_write
+module.change_mark("claim", sys.argv[4], False, False)
+"""
+
+
 # --- Сценарии ---
 
 def test_install(tmp):
@@ -256,6 +304,10 @@ def test_install(tmp):
         if not os.path.exists(os.path.join(context, name)):
             missing.append(name)
     check("team: в корне есть все файлы шаблона", len(missing) == 0, "нет: " + ", ".join(missing))
+    write(os.path.join(context, "settings.local.json"), "{}\n")
+    code, out = run(["git", "check-ignore", "-q", "settings.local.json"], context)
+    check("team: личный settings.local.json Claude Code из клонов 0.2.0 игнорируется в репозитории контекста", code == 0, out)
+    os.remove(os.path.join(context, "settings.local.json"))
     code, out = run([PYTHON, INSTALL, "team", context], tmp)
     check("team: в непустую папку не ставится, код выхода 1", code == 1 and "не пустая" in out, out)
     project = os.path.join(tmp, "install_solo")
@@ -277,6 +329,35 @@ def test_install(tmp):
     check("solo: повторная установка не перезаписала файл", read(os.path.join(project, ".context", "AGENTS.md")) == "MY RULES\n")
     code, out = run([PYTHON, INSTALL, "other", project], tmp)
     check("неизвестный вариант шаблона: код выхода 1", code == 1, out)
+    # Шаблон из архива с концами строк CRLF и без права на запуск: так падал установщик на sh версии 0.2.0
+    archive = os.path.join(tmp, "install_crlf_archive")
+    shutil.copytree(os.path.join(REPO, "template_team"), os.path.join(archive, "template_team"))
+    shutil.copy(INSTALL, os.path.join(archive, "install.py"))
+    for folder, dirs, names in os.walk(archive):
+        for name in names:
+            path = os.path.join(folder, name)
+            with open(path, "rb") as handle:
+                data = handle.read()
+            with open(path, "wb") as handle:
+                handle.write(data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+    os.chmod(os.path.join(archive, "template_team", "plan"), 0o644)
+    crlf_context = os.path.join(tmp, "install_crlf_context")
+    os.makedirs(crlf_context)
+    run(["git", "init", "-q"], crlf_context)
+    code, out = run([PYTHON, os.path.join(archive, "install.py"), "team", crlf_context], tmp)
+    with open(os.path.join(crlf_context, "plan"), "rb") as handle:
+        wrapper = handle.read()
+    with open(os.path.join(crlf_context, "plan.cmd"), "rb") as handle:
+        wrapper_cmd = handle.read()
+    check("архив с CRLF: install.py записал обертку plan с концами строк LF, plan.cmd - с CRLF",
+          code == 0 and b"\r" not in wrapper and wrapper_cmd.count(b"\r\n") == wrapper_cmd.count(b"\n"), out)
+    if os.name == "nt":
+        command = ["cmd", "/c", os.path.join(crlf_context, "plan.cmd"), "check"]
+    else:
+        command = [os.path.join(crlf_context, "plan"), "check"]
+    code, out = run(command, crlf_context)
+    check("архив с CRLF и без права на запуск: обертка после установки запускает check",
+          code == 0 and "План корректен:   ДА" in out, out)
 
 
 def test_check(tmp):
@@ -302,6 +383,14 @@ def test_check(tmp):
         ("группа без подпунктов", "- [ ] 3.all G (проверка: t)\n", "нет подпунктов"),
         ("подпункт с меткой", "- [ ] 3.all G (проверка: t)\n  - [ ] 3.1 a\n", "не должно быть метки"),
         ("подпункт чужой группы", "- [ ] 3.all G (проверка: t)\n  - 4.1 a\n", "не из группы"),
+        ("несуществующие дата и время", "- [~] 1.1 A (проверка: t) - anna, 2026-99-99 25:99 UTC\n", "неверная дата или время"),
+        ("взятый пункт с неготовой зависимостью",
+         "- [~] 1.1 A (проверка: t) - anna, 2026-12-09 10:00 UTC\n"
+         "- [v] 1.2 B (после 1.1) (проверка: t) - boris, 2026-12-09 11:00 UTC\n", "зависимость 1.1 не готова"),
+        ("два пункта в работе у одного ника",
+         "- [~] 1.1 A (проверка: t) - anna, 2026-12-09 10:00 UTC\n"
+         "- [!] 1.2 B (проверка: t) - anna, 2026-12-09 11:00 UTC\n", "у ника anna в работе пункты 1.1, 1.2"),
+        ("в плане нет ни одного пункта", "# План\n", "нет ни одного пункта"),
     ]
     for name, text, expected in cases:
         path = os.path.join(tmp, "bad_plan.md")
@@ -312,6 +401,19 @@ def test_check(tmp):
     write(path, "```\n- [x] пример в блоке кода\n```\n- [ ] 1.1 A (проверка: t)\n")
     code, out = run([PYTHON, script, "check", path], tmp)
     check("строки внутри блока кода не считаются пунктами", code == 0, out)
+    # Первая настройка: файлов памяти нет - настройка не закончена (проверка ревьюера, missing_setup)
+    folder = os.path.join(tmp, "setup_missing")
+    os.makedirs(folder)
+    shutil.copy(script, os.path.join(folder, "plan.py"))
+    write(os.path.join(folder, "CHECK_LIST.md"), "- [ ] 1.1 A (проверка: t)\n")
+    code, out = run([PYTHON, os.path.join(folder, "plan.py"), "check"], folder)
+    check("нет AGENTS.md, MEMORY.md, STATUS.md: check называет их, настройка не закончена",
+          "нет файлов:               AGENTS.md, MEMORY.md, STATUS.md" in out and "настройка закончена:      НЕТ" in out, out)
+    for name in ["AGENTS.md", "MEMORY.md", "STATUS.md"]:
+        write(os.path.join(folder, name), "# " + name + "\n")
+    code, out = run([PYTHON, os.path.join(folder, "plan.py"), "check"], folder)
+    check("все обязательные файлы есть, STYLE.md удален: настройка закончена",
+          code == 0 and "настройка закончена:      ДА" in out and "нет файлов" not in out, out)
 
 
 def test_example(tmp):
@@ -449,11 +551,12 @@ def test_docs(tmp):
     ]
     found = []
     for folder, dirs, names in os.walk(REPO):
-        for skip in [".git", "__pycache__"]:
+        # Материалы внешней проверки и отзывы описывают старые версии, в них старые имена на месте
+        for skip in [".git", "__pycache__", "General_condition_review_evidence"]:
             if skip in dirs:
                 dirs.remove(skip)
         for name in names:
-            if name in ["CHANGELOG.md", "todo.md", "FEEDBACK.md", "LICENSE"]:
+            if name in ["CHANGELOG.md", "todo.md", "LICENSE"] or name.startswith("FEEDBACK"):
                 continue
             try:
                 content = read(os.path.join(folder, name))
@@ -625,6 +728,39 @@ def test_race(tmp):
     check("claim без номера в гонке за 1.1: boris взял следующий свободный 2.1",
           code == 0 and " - boris, " in remote_line(team["anna"], "2.1"), out)
     check("пункт 1.1 в remote у anna", " - anna, " in remote_line(team["anna"], "1.1"))
+    # Два plan.py в одном клоне: первый остановлен посреди claim 2.1, второй запускает claim 1.1
+    team = make_team(tmp, "race_clone")
+    anna = team["anna"]
+    plan(anna, "status")
+    marker = os.path.join(tmp, "race_clone_paused")
+    resume = os.path.join(tmp, "race_clone_resume")
+    runner = os.path.join(tmp, "race_clone_runner.py")
+    write(runner, RACE_RUNNER)
+    process = subprocess.Popen([PYTHON, runner, os.path.join(ctx(anna), "plan.py"), marker, resume, "2.1"],
+                               cwd=anna, env=dict(ENV), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               text=True, encoding="utf-8", errors="replace")
+    waited = 0
+    while not os.path.exists(marker) and process.poll() is None and waited < 1200:
+        time.sleep(0.05)
+        waited = waited + 1
+    code, out = plan(anna, "claim", "1.1")
+    write(resume, "")
+    first_out, ignored = process.communicate(timeout=120)
+    check("второй plan.py в том же клоне остановлен блокировкой, а не затер метку первого",
+          code == 1 and "уже работает другой plan.py" in out, out)
+    check("первый plan.py закончил claim 2.1", process.returncode == 0 and " - anna, " in remote_line(anna, "2.1"), first_out)
+    check("ни одна метка не потерялась: 1.1 свободен, как и был", remote_line(anna, "1.1").startswith("- [ ] 1.1"),
+          remote_line(anna, "1.1"))
+    lock = lock_file(anna)
+    check("после работы plan.py блокировки нет", not os.path.exists(lock), lock)
+    write(lock, "12345 2026-12-11 00:00 UTC\n")
+    code, out = plan(anna, "status")
+    check("свежая блокировка: status отклонен с подсказкой", code == 1 and "удали этот файл" in out, out)
+    old = time.time() - 20 * 60
+    os.utime(lock, (old, old))
+    code, out = plan(anna, "status")
+    check("блокировку упавшего запуска (старше 10 минут) plan.py снимает сам",
+          code == 0 and "Снял старую блокировку" in out and not os.path.exists(lock), out)
 
 
 def test_memory(tmp):
@@ -724,6 +860,8 @@ def test_stale(tmp):
           code == 0 and "ЗАВИСЛА" in out and "порог зависшей метки 8 ч" in out, out)
     code, out = plan(boris, "release", "2.2", "--stale")
     check("release --stale снял зависшую метку", code == 0 and remote_line(boris, "2.2").startswith("- [ ] 2.2"), out)
+    check("--stale: сообщение называет ветку и PR владельца метки 2.2-anna, а не того, кто снял",
+          "2.2-anna" in out and "2.2-boris" not in out and "метка anna снята" in out, out)
     files, message = last_context_commit(boris)
     check("в сообщении коммита видно, чья метка снята", "снята зависшая метка anna" in message, message)
     write(config, read(config).replace("stale_hours = 8", "stale_hours = восемь"))
@@ -859,26 +997,78 @@ def test_platform(tmp):
     check("обертка plan в репозитории контекста исполняемая (100755)", out.startswith("100755"), out)
 
 
+def test_review(tmp):
+    print("14. Сбои и неверные настройки (проверка ревьюера, General_condition_review_evidence)")
+    team = make_team(tmp, "review")
+    anna = team["anna"]
+    context = ctx(anna)
+    plan(anna, "status")
+    # commit не прошел: план возвращается к последнему коммиту, следующая команда работает
+    hook = os.path.join(git_hooks(anna), "pre-commit")
+    write(hook, "#!/bin/sh\nexit 1\n")
+    os.chmod(hook, os.stat(hook).st_mode | stat.S_IEXEC)
+    code, out = plan(anna, "claim", "1.1")
+    code2, local = run(["git", "status", "--porcelain", "--", "CHECK_LIST.md"], context)
+    check("pre-commit отклонил коммит: claim отклонен, в remote 1.1 свободен, CHECK_LIST.md без правок",
+          code == 1 and "git commit" in out and remote_line(anna, "1.1").startswith("- [ ] 1.1") and local.strip() == "",
+          out + local)
+    os.remove(hook)
+    code, out = plan(anna, "claim", "1.1")
+    check("после сбоя commit повтор claim проходит", code == 0 and " - anna, " in remote_line(anna, "1.1"), out)
+    # Чужой upstream: метка ушла бы туда, где ее никто не увидит
+    run(["git", "push", "-q", "origin", "HEAD:refs/heads/other"], context)
+    run(["git", "branch", "-q", "--set-upstream-to=origin/other"], context)
+    code, out = plan(anna, "review", "1.1")
+    code2, other = run(["git", "show", "origin/other:CHECK_LIST.md"], context)
+    check("upstream не origin/master: команда отклонена с подсказкой, в other метка не ушла",
+          code == 1 and "--set-upstream-to=origin/master" in out and "- [~] 1.1" in other, out)
+    run(["git", "branch", "-q", "--set-upstream-to=origin/master"], context)
+    # push.default = nothing: plan.py пушит явно в основную ветку
+    run(["git", "config", "push.default", "nothing"], context)
+    code, out = plan(anna, "review", "1.1")
+    check("push.default = nothing не мешает: метка ушла в master", code == 0 and remote_line(anna, "1.1").startswith("- [?] 1.1"), out)
+    run(["git", "config", "--unset", "push.default"], context)
+    # Правки MEMORY.md и в индексе, и в файле: plan.py не выбирает версию сам
+    memory = os.path.join(context, "MEMORY.md")
+    original = read(memory)
+    write(memory, original + "- версия в индексе\n")
+    run(["git", "add", "MEMORY.md"], context)
+    write(memory, original + "- версия в файле\n")
+    code, out = plan(anna, "claim", "2.1")
+    code2, remote_memory = run(["git", "show", "origin/master:MEMORY.md"], context)
+    check("MEMORY.md с правками в индексе и в файле: claim отклонен, в remote нет ни одной версии",
+          code == 1 and "и в индексе git, и в самом файле" in out and "версия в" not in remote_memory, out)
+    run(["git", "add", "MEMORY.md"], context)
+    code, out = plan(anna, "claim", "2.1")
+    code2, remote_memory = run(["git", "show", "origin/master:MEMORY.md"], context)
+    check("после git add claim отправил файл как он лежит на диске",
+          code == 0 and "версия в файле" in remote_memory and "версия в индексе" not in remote_memory, out)
+    # Несуществующая дата в плане: status объясняет ошибку, а не падает
+    path = os.path.join(context, "CHECK_LIST.md")
+    text = re.sub(r"(2\.1 .* - anna, )\d{4}-\d{2}-\d{2} \d{2}:\d{2}( UTC)", r"\g<1>2026-99-99 25:99\g<2>", read(path))
+    write(path, text)
+    run(["git", "commit", "-q", "-am", "test: неверная дата"], context)
+    run(["git", "push", "-q"], context)
+    code, out = plan(anna, "status")
+    check("неверная дата в плане: status отклонен с объяснением, без traceback",
+          code == 1 and "неверная дата или время" in out and "Traceback" not in out, out)
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="agents_context_sync_test_")
     # Пустой глобальный конфиг git: тест не зависит от настроек машины
     empty_config = os.path.join(tmp, "empty_gitconfig")
     write(empty_config, "")
     ENV["GIT_CONFIG_GLOBAL"] = empty_config
+    sections = [test_install, test_check, test_example, test_docs, test_cycle, test_rules, test_race,
+                test_memory, test_stale, test_guards, test_journal, test_hook, test_platform, test_review]
     try:
-        test_install(tmp)
-        test_check(tmp)
-        test_example(tmp)
-        test_docs(tmp)
-        test_cycle(tmp)
-        test_rules(tmp)
-        test_race(tmp)
-        test_memory(tmp)
-        test_stale(tmp)
-        test_guards(tmp)
-        test_journal(tmp)
-        test_hook(tmp)
-        test_platform(tmp)
+        # Исключение в одном разделе не обрывает остальные: оно записывается как непройденная проверка
+        for section in sections:
+            try:
+                section(tmp)
+            except Exception:
+                check(f"раздел {section.__name__} дошел до конца без исключения", False, traceback.format_exc())
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     passed = 0

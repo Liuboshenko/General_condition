@@ -1,0 +1,129 @@
+1. Установка шаблона (install.sh)
+  team: шаблон установлен в корень пустого клона репозитория контекста           НЕТ
+      | /tmp/gc_review_020/install.sh: line 9: $'\r': command not found
+      | /tmp/gc_review_020/install.sh: line 10: set: -
+      | : invalid option
+      | set: usage: set [-abefhkmnptuvxBCEHPT] [-o option-name] [--] [-] [arg ...]
+      | /tmp/gc_review_020/install.sh: line 11: $'\r': command not found
+      | /tmp/gc_review_020/install.sh: line 15: $'\r': command not found
+      | /tmp/gc_review_020/install.sh: line 65: syntax error near unexpected token `done'
+      | /tmp/gc_review_020/install.sh: line 65: `done < <(find . -type f -not -path '*/__pycache__/*' -print0)
+      | '
+  team: в корне есть все файлы шаблона                                           НЕТ
+      | нет: CLAUDE.md, CHECK_LIST.md, MEMORY.md, STATUS.md, FOCUS.example.md, STYLE.md, README.md, PROTOCOL_EXAMPLES.md, plan.py, settings.json, .gitignore, .gitattributes
+  team: в непустую папку не ставится, код выхода 1                               НЕТ
+      | /tmp/gc_review_020/install.sh: line 9: $'\r': command not found
+      | /tmp/gc_review_020/install.sh: line 10: set: -
+      | : invalid option
+      | set: usage: set [-abefhkmnptuvxBCEHPT] [-o option-name] [--] [-] [arg ...]
+      | /tmp/gc_review_020/install.sh: line 11: $'\r': command not found
+      | /tmp/gc_review_020/install.sh: line 15: $'\r': command not found
+      | /tmp/gc_review_020/install.sh: line 65: syntax error near unexpected token `done'
+      | /tmp/gc_review_020/install.sh: line 65: `done < <(find . -type f -not -path '*/__pycache__/*' -print0)
+      | '
+  solo: шаблон установлен в .claude/ проекта, код выхода 0                       НЕТ
+      | /tmp/gc_review_020/install.sh: line 9: $'\r': command not found
+      | /tmp/gc_review_020/install.sh: line 10: set: -
+      | : invalid option
+      | set: usage: set [-abefhkmnptuvxBCEHPT] [-o option-name] [--] [-] [arg ...]
+      | /tmp/gc_review_020/install.sh: line 11: $'\r': command not found
+      | /tmp/gc_review_020/install.sh: line 15: $'\r': command not found
+      | /tmp/gc_review_020/install.sh: line 65: syntax error near unexpected token `done'
+      | /tmp/gc_review_020/install.sh: line 65: `done < <(find . -type f -not -path '*/__pycache__/*' -print0)
+      | '
+  solo: в .claude/ есть CLAUDE.md и USER_STYLE.md                                НЕТ
+  solo: .gitignore и README.md проекта не тронуты                                ДА
+  solo: повторная установка - код выхода 1 и список пропущенных                  НЕТ
+      | /tmp/gc_review_020/install.sh: line 9: $'\r': command not found
+      | /tmp/gc_review_020/install.sh: line 10: set: -
+      | : invalid option
+      | set: usage: set [-abefhkmnptuvxBCEHPT] [-o option-name] [--] [-] [arg ...]
+      | /tmp/gc_review_020/install.sh: line 11: $'\r': command not found
+      | /tmp/gc_review_020/install.sh: line 15: $'\r': command not found
+      | /tmp/gc_review_020/install.sh: line 65: syntax error near unexpected token `done'
+      | /tmp/gc_review_020/install.sh: line 65: `done < <(find . -type f -not -path '*/__pycache__/*' -print0)
+      | '
+  solo: повторная установка не перезаписала файл                                 ДА
+  неизвестный вариант шаблона: код выхода 1                                      НЕТ
+      | /tmp/gc_review_020/install.sh: line 9: $'\r': command not found
+      | /tmp/gc_review_020/install.sh: line 10: set: -
+      | : invalid option
+      | set: usage: set [-abefhkmnptuvxBCEHPT] [-o option-name] [--] [-] [arg ...]
+      | /tmp/gc_review_020/install.sh: line 11: $'\r': command not found
+      | /tmp/gc_review_020/install.sh: line 15: $'\r': command not found
+      | /tmp/gc_review_020/install.sh: line 65: syntax error near unexpected token `done'
+      | /tmp/gc_review_020/install.sh: line 65: `done < <(find . -type f -not -path '*/__pycache__/*' -print0)
+      | '
+2. Проверка формата плана (plan.py check) и справка
+  help печатает список команд                                                    ДА
+  план шаблона template_team корректен                                           ДА
+  план примера examples/team_todo_api корректен                                  ДА
+  ошибка найдена: неизвестная метка [x]                                          ДА
+  ошибка найдена: нет (проверка: ...)                                            ДА
+  ошибка найдена: у [~] нет ника                                                 ДА
+  ошибка найдена: у [ ] есть ник                                                 ДА
+  ошибка найдена: время без UTC                                                  ДА
+  ошибка найдена: зависимость ниже по файлу                                      ДА
+  ошибка найдена: зависимость от подпункта группы                                ДА
+  ошибка найдена: повтор номера                                                  ДА
+  ошибка найдена: группа без подпунктов                                          ДА
+  ошибка найдена: подпункт с меткой                                              ДА
+  ошибка найдена: подпункт чужой группы                                          ДА
+  строки внутри блока кода не считаются пунктами                                 ДА
+3. Пример examples/team_todo_api не расходится с шаблоном
+  шапка CHECK_LIST.md совпадает с шаблоном CHECK_LIST.md                         ДА
+  шапка STATUS.md совпадает с шаблоном STATUS.md                                 ДА
+  шапка FOCUS.md совпадает с шаблоном FOCUS.example.md                           ДА
+  разделы MEMORY.md совпадают с шаблоном                                         ДА
+  в файлах примера нет плейсхолдеров и блоков пояснений                          ДА
+4. Документы не расходятся с plan.py и друг с другом
+  таблица команд CLAUDE.md совпадает с переходами меток в plan.py                ДА
+  значения меток в CHECK_LIST.md совпадают с plan.py                             ДА
+  команды корневого README есть в template_team/README.md                        ДА
+  команда агенту в корневом README и в template_team/README.md одинаковая        ДА
+5. Подключение инженера и полный цикл: claim, ветка, checking, PR, review, done
+  после clone --recurse-submodules .claude не на ветке (detached HEAD)           ДА
+  status сам переключил .claude на ветку master                                  НЕТ
+      | /opt/pyvenv/bin/python: can't open file '/tmp/general_condition_test_ui53jk5a/cycle/anna/.claude/plan.py': [Errno 2] No such file or directory
+  status показывает репозиторий проекта и его основную ветку                     НЕТ
+      | /opt/pyvenv/bin/python: can't open file '/tmp/general_condition_test_ui53jk5a/cycle/anna/.claude/plan.py': [Errno 2] No such file or directory
+  next показывает первый свободный пункт 1.1                                     НЕТ
+      | /opt/pyvenv/bin/python: can't open file '/tmp/general_condition_test_ui53jk5a/cycle/anna/.claude/plan.py': [Errno 2] No such file or directory
+  claim берет 1.1 и печатает команду для ветки проекта                           НЕТ
+      | /opt/pyvenv/bin/python: can't open file '/tmp/general_condition_test_ui53jk5a/cycle/anna/.claude/plan.py': [Errno 2] No such file or directory
+  в remote контекста: [~] 1.1 с ником anna и временем UTC                        НЕТ
+      | - [ ] 1.1 Схема (проверка: test -f schema.txt)
+  после claim в истории проекта нет новых коммитов                               ДА
+  boris видит в status, что 1.1 у anna                                           НЕТ
+      | /opt/pyvenv/bin/python: can't open file '/tmp/general_condition_test_ui53jk5a/cycle/boris/.claude/plan.py': [Errno 2] No such file or directory
+  checking: в remote контекста [>_] 1.1                                          НЕТ
+      | /opt/pyvenv/bin/python: can't open file '/tmp/general_condition_test_ui53jk5a/cycle/anna/.claude/plan.py': [Errno 2] No such file or directory
+  done до PR отклонен: done работает только с [?]                                НЕТ
+      | /opt/pyvenv/bin/python: can't open file '/tmp/general_condition_test_ui53jk5a/cycle/anna/.claude/plan.py': [Errno 2] No such file or directory
+  review: в remote контекста [?] 1.1                                             НЕТ
+      | /opt/pyvenv/bin/python: can't open file '/tmp/general_condition_test_ui53jk5a/cycle/anna/.claude/plan.py': [Errno 2] No such file or directory
+  PR влит: done ставит [v] 1.1                                                   НЕТ
+      | /opt/pyvenv/bin/python: can't open file '/tmp/general_condition_test_ui53jk5a/cycle/anna/.claude/plan.py': [Errno 2] No such file or directory
+  в истории проекта нет ни одного коммита плана                                  ДА
+  в истории проекта есть работа и merge PR                                       ДА
+  коммиты плана - в истории репозитория контекста                                НЕТ
+      | Team context
+  git status проекта чистый, хотя контекст ушел вперед                           ДА
+  git add -A в проекте не добавляет указатель подмодуля .claude                  ДА
+Traceback (most recent call last):
+  File "/tmp/gc_review_020/tests/test_protocol.py", line 692, in <module>
+    main()
+    ~~~~^^
+  File "/tmp/gc_review_020/tests/test_protocol.py", line 669, in main
+    test_cycle(tmp)
+    ~~~~~~~~~~^^^^^
+  File "/tmp/gc_review_020/tests/test_protocol.py", line 451, in test_cycle
+    shutil.copy(os.path.join(ctx(anna), "FOCUS.example.md"), os.path.join(ctx(anna), "FOCUS.md"))
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/shutil.py", line 428, in copy
+    copyfile(src, dst, follow_symlinks=follow_symlinks)
+    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/shutil.py", line 260, in copyfile
+    with open(src, 'rb') as fsrc:
+         ~~~~^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/tmp/general_condition_test_ui53jk5a/cycle/anna/.claude/FOCUS.example.md'

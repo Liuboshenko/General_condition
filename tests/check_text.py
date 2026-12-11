@@ -5,6 +5,8 @@
 фигурные кавычки, символ многоточия. Разрешены только символы ASCII и кириллица.
 Запрещенные символы записаны кодами, чтобы скрипт не ловил сам себя.
 Файл LICENSE не проверяется: это стандартный текст лицензии.
+Папка General_condition_review_evidence не проверяется: это материалы внешней проверки
+(выводы программ и скрипт ревьюера), они хранятся как есть.
 
 Запуск из корня репозитория: python3 tests/check_text.py
 Код выхода 0 - нарушений нет, 1 - есть нарушения.
@@ -19,7 +21,7 @@ for stream in [sys.stdout, sys.stderr]:
         stream.reconfigure(encoding="utf-8", errors="replace")
 
 REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-SKIP_DIRS = [".git", "__pycache__"]
+SKIP_DIRS = [".git", "__pycache__", "General_condition_review_evidence"]
 SKIP_FILES = ["LICENSE"]
 
 FORBIDDEN = {

@@ -1,0 +1,7 @@
+Migration experiment (separate from the 9 scenarios):
+Before copying v030 .gitignore: git check-ignore settings.local.json exit 0.
+After copying v030 .gitignore: exit 1.
+git add -A exit 0, staged .gitignore and settings.local.json.
+Synthetic settings file, no real credentials. No remote push.
+
+Diff verification: normalize CRLF in separate copy of v020, git apply changes.diff, compare all files after EOL normalization. All 41 files equal. Raw patch application failed due to line ending differences.

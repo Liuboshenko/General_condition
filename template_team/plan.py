@@ -33,12 +33,14 @@
 Нужен только Python 3.8 или новее, без сторонних библиотек.
 """
 
+import atexit
 import configparser
 import os
 import re
 import shutil
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 
 # На Windows вывод в канал идет в кодировке системы, и кириллица ломает его. Задаем UTF-8 явно
@@ -60,6 +62,12 @@ JOURNAL_ENTRIES = 5
 
 # Сколько раз пробуем, если push отклонен
 MAX_ATTEMPTS = 5
+
+# Файл блокировки: в одном клоне репозитория контекста одновременно работает один plan.py.
+# Лежит в папке git клона, поэтому в коммиты не попадает. Блокировку старше LOCK_STALE_MINUTES
+# оставил упавший запуск, и ее можно снять
+LOCK_NAME = "plan.lock"
+LOCK_STALE_MINUTES = 10
 
 # Все метки в порядке жизненного цикла
 MARKS = [" ", "~", ">_", "?", "!", "v"]
@@ -104,6 +112,8 @@ NEXT_STEP = {
     "done": "Пункт {id} готов. Удали ветку в репозитории проекта: git branch -d {branch}. Обнови .context/FOCUS.md.",
     "release": "Пункт {id} снова свободен. Если по нему был открыт PR - закрой его. "
                "Ветку {branch} в репозитории проекта удали или оставь у себя.",
+    "release_stale": "Пункт {id} снова свободен, метка {owner} снята. Ветка {branch} и PR из нее, если он открыт, "
+                     "принадлежат {owner}: договоритесь, закрыть PR или довести его, пока пункт не взял кто-то другой.",
 }
 
 # Слова в ответе git, которые значат: remote изменился, нужно повторить
@@ -122,8 +132,9 @@ MEMORY_DIR = os.path.dirname(os.path.realpath(__file__))
 PLAN_NAME = "CHECK_LIST.md"
 PLAN_FILE = os.path.join(MEMORY_DIR, PLAN_NAME)
 
-# Файлы, которые инженер заполняет при первой настройке
+# Файлы, которые инженер заполняет при первой настройке. STYLE.md необязательный: его удаляют, если общего стиля нет
 SETUP_FILES = ["AGENTS.md", "CHECK_LIST.md", "MEMORY.md", "STATUS.md", "STYLE.md"]
+OPTIONAL_SETUP_FILES = ["STYLE.md"]
 
 # Файлы, которые plan.py отправляет вместе с меткой. Остальные файлы папки контекста он не коммитит
 SENT_FILES = ["CHECK_LIST.md", "MEMORY.md", "STATUS.md"]
@@ -180,7 +191,8 @@ def journal_tail(count):
     path = os.path.join(MEMORY_DIR, "STATUS.md")
     if not os.path.exists(path):
         return []
-    with open(path, encoding="utf-8") as handle:
+    # Журнал только показываем, поэтому байты не в UTF-8 заменяем, а не останавливаемся
+    with open(path, encoding="utf-8", errors="replace") as handle:
         lines = handle.read().split("\n")
     # Если заголовка нет, журналом считаем весь файл
     start = 0
@@ -217,6 +229,12 @@ def parse_item(line, number, errors):
         item["nick"] = owner.group("nick")
         item["when"] = owner.group("when")
         rest = owner.group("body")
+        # Цифры на месте, но дата может не существовать: 2026-99-99 25:99
+        try:
+            datetime.strptime(item["when"], TIME_FORMAT)
+        except ValueError:
+            errors.append(f"строка {number}: неверная дата или время {item['when']} UTC - "
+                          f"нужно ГГГГ-ММ-ДД ЧЧ:ММ, например 2026-12-09 14:05: {line}")
     body = BODY_RE.match(rest)
     if body is None:
         if re.search(r"\) - ", rest) is not None:
@@ -303,17 +321,41 @@ def validate(items, sub_ids, errors):
                 errors.append(f"строка {item['line']}: {dep} - подпункт группы, зависеть можно только от группы {sub_ids[dep]}")
             elif dep not in seen:
                 errors.append(f"строка {item['line']}: зависимость {dep} должна стоять выше по файлу")
+            elif item["mark"] != " " and seen[dep]["mark"] != "v":
+                # plan.py дает взять пункт, только когда все зависимости готовы, а [v] не снимается.
+                # Значит, метки правили вручную
+                errors.append(f"строка {item['line']}: пункт {item_id} уже взят ([{item['mark']}]), "
+                              f"а его зависимость {dep} не готова ([{seen[dep]['mark']}]). Метки меняет только plan.py")
         if item_id.endswith(".all") and len(item["subitems"]) == 0:
             errors.append(f"строка {item['line']}: у группы {item_id} нет подпунктов")
         seen[item_id] = item
+    if len(items) == 0:
+        errors.append("в файле нет ни одного пункта: строка пункта начинается с '- [ ] N.M Название'")
+    # В работе у одного ника один пункт. plan.py нарушить это не дает, значит, метки правили вручную
+    in_work = {}
+    for item in items:
+        if item["mark"] in IN_WORK_MARKS and item["nick"] is not None:
+            if item["nick"] not in in_work:
+                in_work[item["nick"]] = []
+            in_work[item["nick"]].append(item)
+    for nick in in_work:
+        if len(in_work[nick]) > 1:
+            ids = []
+            for item in in_work[nick]:
+                ids.append(item["id"])
+            errors.append(f"строка {in_work[nick][1]['line']}: у ника {nick} в работе пункты {', '.join(ids)}, "
+                          f"а в работе у одного ника один пункт. Метки меняет только plan.py")
 
 
 def load_plan(path):
     """Читаем файл плана. Возвращаем строки, пункты, подпункты и ошибки."""
     if not os.path.exists(path):
         stop(f"нет файла плана: {path}")
-    with open(path, encoding="utf-8") as handle:
-        text = handle.read()
+    try:
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+    except UnicodeDecodeError:
+        stop(f"файл плана {path} не в кодировке UTF-8. Сохраните его в UTF-8 и повторите команду")
     lines = text.split("\n")
     items, sub_ids, errors = parse_plan(lines)
     validate(items, sub_ids, errors)
@@ -401,6 +443,52 @@ def repo_root():
     return root
 
 
+def lock_age(path):
+    """Возраст файла блокировки в минутах. None - файла нет (в том числе его только что удалил другой запуск)."""
+    try:
+        return int((time.time() - os.path.getmtime(path)) // 60)
+    except OSError:
+        return None
+
+
+def take_lock(root):
+    """Один plan.py на клон: второй запуск в том же клоне останавливается, а не затирает метку первого."""
+    path = git(["rev-parse", "--git-path", LOCK_NAME], root).stdout.strip()
+    if not os.path.isabs(path):
+        path = os.path.join(root, path)
+    busy = (f"в этом клоне репозитория контекста уже работает другой plan.py (файл блокировки {path}). "
+            f"Дождись, пока он закончит, и повтори команду")
+    minutes = lock_age(path)
+    if minutes is not None:
+        if minutes < LOCK_STALE_MINUTES:
+            stop(busy + ". Если plan.py не запущен, удали этот файл")
+        # Такую блокировку оставил запуск, который упал или был прерван
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        print(f"Снял старую блокировку plan.py: ей {minutes} мин.")
+    token = f"{os.getpid()} {now_utc().strftime(TIME_FORMAT)} UTC\n"
+    try:
+        handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        stop(busy)
+    os.write(handle, token.encode("utf-8"))
+    os.close(handle)
+    atexit.register(release_lock, path, token)
+
+
+def release_lock(path, token):
+    """Снимаем свою блокировку при любом выходе: успех, stop() или исключение. Чужую не трогаем."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            if handle.read() != token:
+                return
+        os.remove(path)
+    except OSError:
+        pass
+
+
 def project_info(root):
     """Корень репозитория проекта и его основная ветка. Пустые строки, если контекст не подключен подмодулем."""
     project = git(["rev-parse", "--show-superproject-working-tree"], root, check=False).stdout.strip()
@@ -447,6 +535,11 @@ def check_branch(root):
     upstream = git(["rev-parse", "--abbrev-ref", "@{u}"], root, check=False)
     if upstream.returncode != 0:
         stop(f"у ветки {current} репозитория контекста нет upstream. Выполни: git -C .context push -u origin {current}")
+    # План команды лежит в origin/ОСНОВНАЯ. С другим upstream метка уйдет туда, где коллеги ее не увидят
+    expected = "origin/" + main_branch
+    if upstream.stdout.strip() != expected:
+        stop(f"ветка {current} репозитория контекста получает изменения из {upstream.stdout.strip()}, "
+             f"а план команды лежит в {expected}. Выполни: git -C .context branch --set-upstream-to={expected}")
     return main_branch
 
 
@@ -460,6 +553,16 @@ def check_clean(root):
     if changed != "":
         stop(f"в {PLAN_NAME} есть незакоммиченные правки. Метки меняет только plan.py, "
              f"а новые пункты инженер коммитит отдельно (README.md, раздел 4)")
+    # Правки памяти уходят вместе с меткой целиком, как файл лежит на диске. Если часть правок
+    # уже в индексе git, а часть нет, непонятно, какую версию человек хотел отправить
+    for name in SENT_FILES:
+        if name == PLAN_NAME:
+            continue
+        state = git(["status", "--porcelain", "--", name], root).stdout
+        if len(state) >= 2 and state[0] in ["M", "A"] and state[1] in ["M", "D"]:
+            stop(f"в {name} есть правки и в индексе git, и в самом файле. plan.py отправляет файл целиком, "
+                 f"как он лежит на диске. Оставь одну версию: отправить файл как есть - git -C .context add {name}, "
+                 f"оставить версию из индекса - git -C .context restore {name}. Затем повтори команду")
 
 
 def sync(root):
@@ -612,8 +715,9 @@ def check_allowed(command, item, items, nick, stale):
 def change_mark(command, item_id, stale, accepted):
     """Меняем метку пункта: свежий план, проверка правил, коммит, push, повтор при отказе."""
     root = repo_root()
+    take_lock(root)
     nick = get_nick(root)
-    check_branch(root)
+    main_branch = check_branch(root)
     check_clean(root)
     new_mark = TRANSITIONS[command][1]
     project, project_main = project_info(root)
@@ -650,8 +754,14 @@ def change_mark(command, item_id, stale, accepted):
         if len(others) > 0:
             message = message + " (+ память: " + ", ".join(others) + ")"
         # Текст коммита с кириллицей - через stdin: аргументы командной строки зависят от кодировки системы
-        git(["commit", "-F", "-", "--"] + sent, root, input_text=message)
-        push = git(["push"], root, check=False)
+        commit = git(["commit", "-F", "-", "--"] + sent, root, check=False, input_text=message)
+        if commit.returncode != 0:
+            # Метка не ушла. Возвращаем план к последнему коммиту, иначе следующая команда споткнется о правку
+            git(["checkout", "HEAD", "--", PLAN_NAME], root)
+            stop("git commit в репозитории контекста не прошел, метка не изменилась. Ответ git:\n"
+                 + commit.stdout + commit.stderr)
+        # Push явно в основную ветку: настройки push.default у инженеров разные
+        push = git(["push", "origin", "HEAD:refs/heads/" + main_branch], root, check=False)
         if push.returncode == 0:
             print(f"Сделано: {item['id']} [{item['mark']}] -> [{new_mark}], ник {nick}")
             if len(others) > 0:
@@ -663,13 +773,20 @@ def change_mark(command, item_id, stale, accepted):
             if len(left) > 0:
                 print("В папке контекста есть другие изменения, plan.py их не отправил: " + ", ".join(left[:10]))
                 print("Их коммитит инженер, если они нужны команде. Посторонние файлы в папку контекста не кладите.")
-            branch = item["id"] + "-" + nick
+            # Ветка пункта принадлежит его владельцу. При --stale это не тот, кто снял метку
+            owner = nick
+            if item["nick"] is not None:
+                owner = item["nick"]
+            branch = item["id"] + "-" + owner
             if project_main != "":
                 branch_command = f"git fetch origin && git switch -c {branch} origin/{project_main}"
             else:
                 branch_command = f"git switch -c {branch} от свежей основной ветки репозитория проекта"
-            print(NEXT_STEP[command].format(id=item["id"], check=item["check"], branch=branch,
-                                            branch_command=branch_command))
+            step = command
+            if stale:
+                step = "release_stale"
+            print(NEXT_STEP[step].format(id=item["id"], check=item["check"], branch=branch,
+                                         branch_command=branch_command, owner=owner))
             return
         undo_commit(root)
         output = push.stdout + push.stderr
@@ -688,6 +805,7 @@ def change_mark(command, item_id, stale, accepted):
 def show_status():
     """Где лежат репозитории, сводка по блокам, свои пункты, пункты коллег, что можно брать."""
     root = repo_root()
+    take_lock(root)
     main_branch = check_branch(root)
     sync(root)
     lines, items, sub_ids = load_plan_or_stop(PLAN_FILE)
@@ -799,6 +917,7 @@ def show_status():
 def show_next():
     """Первый свободный пункт, без захвата."""
     root = repo_root()
+    take_lock(root)
     check_branch(root)
     sync(root)
     lines, items, sub_ids = load_plan_or_stop(PLAN_FILE)
@@ -810,15 +929,18 @@ def show_next():
 
 
 def setup_report():
-    """Сколько плейсхолдеров <...> и блоков пояснений осталось в файлах для заполнения."""
+    """Сколько плейсхолдеров <...> и блоков пояснений осталось в файлах для заполнения и каких файлов нет."""
     placeholders = 0
     notes = 0
     details = []
+    missing = []
     for name in SETUP_FILES:
         path = os.path.join(MEMORY_DIR, name)
         if not os.path.exists(path):
+            if name not in OPTIONAL_SETUP_FILES:
+                missing.append(name)
             continue
-        with open(path, encoding="utf-8") as handle:
+        with open(path, encoding="utf-8", errors="replace") as handle:
             text = handle.read()
         found = len(PLACEHOLDER_RE.findall(text))
         blocks = 0
@@ -831,11 +953,13 @@ def setup_report():
             details.append(f"{name}: плейсхолдеров {found}, блоков пояснений {blocks}")
     print()
     print("Первая настройка (файлы " + ", ".join(SETUP_FILES) + "):")
+    if len(missing) > 0:
+        print("  нет файлов:               " + ", ".join(missing))
     print(f"  плейсхолдеров <...>:      {placeholders}")
     print(f"  блоков '> Пояснение:':    {notes}")
     for line in details:
         print("    " + line)
-    if placeholders == 0 and notes == 0:
+    if placeholders == 0 and notes == 0 and len(missing) == 0:
         print("  настройка закончена:      ДА")
     else:
         print("  настройка закончена:      НЕТ")

@@ -7,6 +7,7 @@
 
 На Windows вместо python3 пишите py -3 или python.
 Код выхода: 0 - все файлы скопированы, 1 - ошибка или есть пропущенные файлы.
+Концы строк в копиях - LF, у plan.cmd - CRLF, даже если шаблон пришел из архива с другими концами строк.
 Нужен только Python 3.8 или новее, без сторонних библиотек.
 """
 
@@ -27,6 +28,22 @@ def stop(message):
     """Печатаем сообщение и выходим с кодом 1."""
     print(message)
     sys.exit(1)
+
+
+def copy_file(src, dst):
+    """Копируем файл шаблона и задаем концы строк: CRLF для .cmd, LF для остальных.
+    Обертке plan с концами строк CRLF не запуститься: sh ищет интерпретатор /bin/sh с символом CR на конце."""
+    with open(src, "rb") as handle:
+        data = handle.read()
+    data = data.replace(b"\r\n", b"\n")
+    if dst.endswith(".cmd"):
+        data = data.replace(b"\n", b"\r\n")
+    with open(dst, "wb") as handle:
+        handle.write(data)
+    shutil.copymode(src, dst)
+    # Из архива обертка может прийти без права на запуск
+    if os.path.basename(dst) == "plan":
+        os.chmod(dst, os.stat(dst).st_mode | 0o111)
 
 
 def main():
@@ -68,7 +85,7 @@ def main():
                 skipped = skipped + 1
             else:
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
-                shutil.copy(src, dst)
+                copy_file(src, dst)
                 copied = copied + 1
 
     print(f"Шаблон:              template_{variant}")
